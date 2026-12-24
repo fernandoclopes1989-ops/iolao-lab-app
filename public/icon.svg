@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="108" fill="#0B0F14"/>
+  <rect x="24" y="24" width="464" height="464" rx="88" fill="#141B24" stroke="#243040" stroke-width="6"/>
+  <!-- Stylized Acoustic Soundhole & Strings -->
+  <circle cx="256" cy="284" r="118" fill="#0B0F14" stroke="#FF8A00" stroke-width="14"/>
+  <circle cx="256" cy="284" r="90" fill="none" stroke="#38BDF8" stroke-width="3" stroke-opacity="0.5"/>
+  <!-- Guitar Neck Hint -->
+  <rect x="220" y="68" width="72" height="170" rx="12" fill="#1B2431" stroke="#334155" stroke-width="4"/>
+  <line x1="220" y1="112" x2="292" y2="112" stroke="#9BA6B2" stroke-width="4"/>
+  <line x1="220" y1="158" x2="292" y2="158" stroke="#9BA6B2" stroke-width="4"/>
+  <line x1="220" y1="204" x2="292" y2="204" stroke="#9BA6B2" stroke-width="4"/>
+  <!-- Strings -->
+  <line x1="234" y1="68" x2="234" y2="420" stroke="#F4F1EA" stroke-width="4" stroke-opacity="0.85"/>
+  <line x1="256" y1="68" x2="256" y2="420" stroke="#FF8A00" stroke-width="5"/>
+  <line x1="278" y1="68" x2="278" y2="420" stroke="#F4F1EA" stroke-width="3" stroke-opacity="0.85"/>
+  <!-- Amber Fret Dot -->
+  <circle cx="256" cy="135" r="14" fill="#FF8A00"/>
+  <circle cx="234" cy="181" r="10" fill="#38BDF8"/>
+  <circle cx="278" cy="181" r="10" fill="#34D399"/>
+</svg>

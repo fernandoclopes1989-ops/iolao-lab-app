@@ -1,0 +1,320 @@
+---
+
+## 2. CRITICAL MUSIC THEORY RULES & MQM CORRECTIONS (ZERO ERRORS ALLOWED)
+
+Embed these EXACT rules in `musicTheory.ts` and `lessons.ts` so NO musical error ever appears in UI, quizzes, or diagrams:
+
+1. **Standard Tuning MIDI & Frequencies (String 6 thickest -> String 1 thinnest):**
+   - String 6 `E2`: MIDI `40` (`82.41 Hz`)
+   - String 5 `A2`: MIDI `45` (`110.00 Hz`)
+   - String 4 `D3`: MIDI `50` (`146.83 Hz`)
+   - String 3 `G3`: MIDI `55` (`196.00 Hz`)
+   - String 2 `B3`: MIDI `59` (`246.94 Hz`)  ← **4 semitones above G3, NOT 5!**
+   - String 1 `E4`: MIDI `64` (`329.63 Hz`)
+   - Dynamic rule: ALWAYS compute fret pitch via `OPEN_STRING_MIDI[stringIndex] + fret`. Never hardcode naive fretboard offset assumptions without verifying `G -> B`. Highlight the **`+1 casa` exception whenever an interval shape crosses between string 3 (`G`) and string 2 (`B`)**.
+
+2. **Strict Enharmonic Spelling ("1 letter per degree"):**
+   - Never print `A#` in F major — must be `Bb` (`F, G, A, Bb, C, D, E`).
+   - Store canonical major-scale pitch-name arrays for all 12+ common keys (`C, G, D, A, E, B, F#, F, Bb, Eb, Ab, Db, Gb`) ensuring every letter `A..G` appears exactly once per major scale.
+   - Transpose chord symbols cleanly by parsing `{ root, accidental, quality, tensions, bassNote }`, preserving `m`, `7`, `7M`, `m7(b5)`, `º`, `sus2`, `sus4`, `(9)`, `(#11)`, and slash bass (`/E`, `/B`, `/C#`).
+
+3. **Complete Interval Ruler (0 to 12 semitones) + Rule of 9:**
+   - **Just/Perfect family ONLY:** `1J` (0), `4J` (5), `5J` (7), `8J` (12). **NEVER** call 2nd, 3rd, 6th, or 7th "justa".
+   - **Major/Minor family:** `2m` (1), `2M` (2), `3m` (3), `3M` (4), `6m` (8), `6M` (9), `7m` (10), `7M` (11). (All major in the major scale; descending 1 semitone makes them minor.)
+   - **Tritone:** `4A / 5d` (6 semitones — exact midpoint of the octave).
+   - **Rule of 9 (Inversions):** Numbers sum to 9, semitones sum to 12 (`1J↔8J`, `2m↔7M`, `2M↔7m`, `3m↔6M`, `3M↔6m`, `4J↔5J`, `4A/5d↔4A/5d`).
+   - **Fixed Functional Color Palette across ALL visuals** (Circle, Fretboard, Desmonta-Shapes, Legend):
+     - Tonic (`T` / `1J` / `8J`): `#FF8A00` (Warm Amber)
+     - Third (`3M` / `3m`): `#38BDF8` (Sky Blue — lighter for `3M`, deeper/outlined `#0284C7` for `3m` with explicit label!)
+     - Fifth (`5J` / `5d` / `5+`): `#34D399` (Emerald)
+     - Seventh (`7M` / `7m` / `7d`): `#C084FC` (Violet)
+     - Other tensions/extensions (`2M/9`, `4J/11`, `6M/13`): `#FBBF24` (Soft Gold)
+
+4. **Mandatory Corrected Theory Facts (explicitly fixing known errors from legacy MQM PDFs):**
+   - `X7M` (Maj7) formula is **`T + 3M + 5J + 7M`** (semitones `0, 4, 7, 11`) — **NOT** `T + 3m + 5J + 7M` (which would be `Xm7M`).
+   - `D + F + Ab` is **`Ddim` / `Dº` (tríade diminuta)**. `D(+5)` / `Daum` requires `D + F# + A#` (since `F` natural is a minor 3rd, never `D(+5)` with `F`).
+   - `Db + Eb(2M) + Ab(5J) + Cb(7m)` (no 3rd) is **`Db7sus2`** (consistent with `A7sus2`), **NOT** `Db7(9)`.
+   - Major 3rd (`3M`) of **`A#`** is **`C𝄪`** (enharmonic of `D`, since `A# = Bb` and 3M of `Bb` is `D`), **NOT** `C`.
+   - Clearly differentiate **`ø` (`Xm7(b5)` = `0, 3, 6, 10`)** from **`º` (`Xdim` triad = `0, 3, 6` / `Xº` tetrad = `0, 3, 6, 9`)**.
+   - **US vs BR chord-symbol conflict:** BR `X9` often means `Xadd9` (triad + 9); US `X9` means `X7(9)` (dominant with `7m` + `9`). Explain **`A7M(#11)`** (keeps `5J`) vs **`A7M(b5)`** (replaces `5J`).
+   - Non-diatonic intervals: `3m`, `6m`, `7m` are non-diatonic *when measured from the tonic of the Major scale*, though they occur naturally between other degrees (e.g., `D–F` is `3m` in C major).
+   - Analysis of *Te Levar* (`Db Ab Fm Gb`) = **`I – V – IIIm – IV`** (keep `m` on `IIIm`).
+   - Dominant tension target cue: `V7(9)` / `V7(13)` normally resolve to a **Major** target; `V7(b9)` / `V7(b13)` normally resolve to a **minor** target.
+   - True chord inversion (bass belongs to chord tones, e.g., `C/E`, `G/B`) vs non-chord slash bass (`G/A`, `Dm7/F#`) vs bass-pedal (`F/E` note: placing E under F major already implies `7M` sonority). Note that inversion does **not** change harmonic degree function.
+   - **MQM Audit Notes** inside the index view: note missing Aula 4 (Theory), duplicated Aula 2 (M1) / Aula 05 (M2–3), duplicated *Revisão de Shapes* page (V M3/M4), 4x repeated "Página 12." (V M1), tempo typo `50→90` (V M1 ex.9), truncated guitar tip in Aula 34, inconsistent progressions in Aula 22, passing diminished `G C#º Bm` tested before being taught in Test 1, and 4 repeated songs in the 3-chord bonus booklet.
+   - **Shortcut tips from MQM included cleanly:** two diatonic `X7M` chords = `I` and `IV`; two diatonic `Xm`/`Xm7` a whole tone apart = `II` and `III`; Bossa Nova written in `2/4` in Brazil vs `4/4` in US; 6/8 feel test (kick on 1, snare on 4); melodic interval mnemonics (*Parabéns* = `2M`, *Eu sei que vou te amar* = `3M`, *Hino Nacional* = `4J`, *Superman / Que País é Esse* = `5J`, *Guita / My Way* = `6M`, *Thunder Cats* = `7M`, *Somewhere Over the Rainbow* = `8J`).
+
+5. **Runtime Chord-Note Verification Helper:**
+   - Every chord voicing array `[s6, s5, s4, s3, s2, s1]` (where `-1` = muted `x`, `0` = open) MUST compute its displayed note names and interval badges dynamically from `OPEN_STRING_MIDI[s] + fret` relative to the chord's root MIDI pitch class. Write a tiny dev-time sanity helper inside `chords.ts` / console check verifying no chord voicing in the library contains an unintentional wrong pitch class.
+
+---
+
+## 3. THE ADAPTIVE INTELLIGENCE ENGINE (`progressEngine.ts`)
+
+This is the **heart of the app**. Implement it with genuine, deterministic state math (no fake random percentages):
+
+### A. Traffic Light Mastery + Sleep Rule
+Every tracked item (chord pair, individual chord, agility pattern, strumming/fingerpicking pattern, ear-training category, interval drill) has:
+- `status: 'red' | 'yellow' | 'green'`
+- `cleanDayDates: string[]` (array of unique **local** calendar strings `YYYY-MM-DD`, **NOT** UTC ISO slice to prevent midnight timezone bugs!)
+- `consecutiveCleanToday: number`
+- `consecutiveFailsSession: number`
+- `stuckBpmDays: number` + `lastBpmRecord: number` + `lastBpmChangeDate: string`
+- `currentBpm: number` + `targetBpm: number`
+- `srsIntervalDays: number` (`0, 4, 7, 14, 30`) + `nextReviewDate: string`
+- `symptomCounts: Record<SymptomTag, number>` (tracks exact recurring bottlenecks)
+- `ladderStep: 1 | 2 | 3` (1 = isolated/high fret, 2 = bidirectional pair w/ breathing gap, 3 = permuted/song context)
+
+**Exact transitions:**
+- **To `green` (Sleep Rule):** requires **`cleanDayDates.length >= 3`** (3 clean sessions on **3 DIFFERENT local calendar days**). Repeating 3 times on the same afternoon MUST NOT promote an item to `green`! Display a clear message in PT-BR: *"Ótimo hoje! Falta consolidar em mais X dia(s) diferente(s) após o sono para virar Verde."*
+- **To `yellow`:** from `red`, after achieving 1 clean session without failure in step 1 or 2. Advances item from isolated pair -> Permutador / Tempo 3 / song integration.
+- **Regression to `red`:** if user logs a physical/rhythmic failure tag (`abafou`, `abertura`, `escadinha`, `pestana`, `perdi_pendulo`, `travou_troca`, `tchac_sujo`) twice in a review or fails the SRS recall, drop `srsIntervalDays` back to `0` and reactivate on ladder step appropriate to symptom.
+- **Unlocking next item:** whenever an active item turns `green`, automatically promote the next locked item in the Bottleneck Vault / right-hand ladder (e.g., once `F#m ↔ Bm` turns `green`, unlock **`F ↔ Bb`** at fret 1!).
+
+### B. The 70 / 20 / 10 Daily Allocation Engine
+When generating sessions or practice queues:
+- **70% Consolidation:** cap active Bottleneck items at **max 2–3 pairs/concepts simultaneously** (prevent overwhelm). Rotate **angles** automatically across days (Day A: `A ↔ B` bidirectional; Day B: Permutador `A→C→B`; Day C: Tempo-3 random; Day D: inside a real song or fingerpicking lens).
+- **20% Spaced Maintenance (SRS):** silently pick any `green` item where `today >= nextReviewDate` (progression `4 → 7 → 14 → 30 days`). If passed clean, advance to next interval; if failed, return to `red`/`yellow`.
+- **10% Next-Step Teaser ("Aperitivo"):** inject 1 light item from one step ahead (e.g., trying `C7M` instead of `C`, or hearing an upcoming tetrad) to keep motivation and productive challenge (~75–85% success zone).
+
+### C. Parallel Tracks — "Known × New" Matrix (Left Hand × Right Hand)
+Left-hand mastery and right-hand rhythm/fingerpicking evolve **in parallel from Phase 1** (do NOT lock fingerpicking behind Phase 3!), strictly obeying:
+- **If selected chords/pair are `green` / easy open (`Em, Am, A, D, E`):** unlock **NEW** right-hand strums or fingerpicking (`P-1-2-3`, `Vai e Vem`, `POP TCHAC`, `6/8`, `Swing`).
+- **If selected chords/pair are `yellow`:** pair ONLY with an **already automatic (`green`/`yellow`-stable)** right-hand pattern at comfortable BPM.
+- **If selected chords/pair are `red` (`C ↔ F`, `F ↔ Bm`):** lock rhythm to **Raio-X Lento** (1 string-by-string pluck audit OR 1 clean downstroke per bar) — display an explicit UI badge explaining *why* complex rhythm is paused (*"Modo Known × New: acorde ainda no Vermelho — focando 100% na limpeza da mão esquerda"*). Offer an optional manual override button with warning if user insists.
+
+### D. Three Mandatory Safety Valves
+1. **Anti-Fatigue Valve:** If user logs `pestana` (`"Pestana falhou / mão cansada"`) or `abertura` discomfort **2 times consecutively** in a session → immediately pause physical chord drills for the rest of the session, display a calm caring PT-BR alert (*"Mão fadigada — forçar agora gera tensão. Desviando para Ouvido / Círculo das Quintas!"*), and seamlessly route the remaining minutes to **Ear Training / Circle of Fifths / Theory**.
+2. **Anti-Boredom / Plateau Valve:** If an item stays at the **same `currentBpm` for `>= 3` distinct practice days** without advancing → automatically suggest/switch **packaging without changing the goal** (e.g., switch from straight metronome -> *Aterrissagem Fantasma*, *Raio-X dedilhado*, or *Sorteio no Tempo 3*).
+3. **Anti-Overload Valve (Two-Hand Short-Circuit):** When practicing a combo (Left + Right together), if user marks error **2 times consecutively** → **DO NOT just drop BPM immediately**: first simplify the **right hand for 1 round** (fallback to `1 puxada por tempo` or `Balada Básica`) while holding the left hand steady, then restore the original pattern once clean.
+
+### E. Initial Pre-Loaded State (Tailored Starting Point — NOT Absolute Beginner)
+Pre-seed the **Cofre de Gargalos (Bottleneck Vault)** with these 4 biomechanically chosen initial pairs (all starting `red` / `ladderStep: 1` or `2`):
+1. **`C ↔ G`** (`I ↔ V` in C) — Symptom focus: diagonal stretch & avoiding `C` "staircase" placement (uses *Aterrissagem Fantasma*).
+2. **`C ↔ F`** (`I ↔ IV` in C) — Open chord ↔ 6th-string barre (fret 1).
+3. **`A ↔ Bm`** (`I ↔ IIm` in A) — Open chord ↔ 5th-string barre (fret 2).
+4. **`F#m ↔ Bm`** (`IIIm ↔ IIm` in A / `VIm ↔ IIm` in D) — 6th-string barre ↔ 5th-string barre **at the SAME fret (fret 2)**, staging step before **`F ↔ Bb`** (locked until `F#m ↔ Bm` hits `green`!).
+
+Also pre-seed easy open chords (`Em, Am, A, D, E`) as **`green` / familiar**, so the user immediately sees the **Known × New** engine unlock fingerpicking (`P-i-m-a`, `Direto`, `Vai e Vem`) on easy chords from Day 1!
+
+Pre-seed the **"Acordes com Nome Feio" 4-Step Demystification Ladder**:
+- Step 1 (Easier than normal — lift 1 finger): `C7M`, `Am7`, `A7sus4`
+- Step 2 (Portable 6th/5th-string tetrads): `X7`, `X7M`, `Xm7`
+- Step 3 (MPB group — prefer 3–4 string compact/shell voicings): `Xm7(b5)`, `Xº`, `E7M(9)`, `A7M(9)/C#`
+- Step 4 (Slash bass & altered tensions): `C/E`, `G/B`, `F/E`, `V7(b9/b13)`
+
+---
+
+## 4. WEB AUDIO ENGINE (`audioEngine.ts`) — ZERO JITTER & MOBILE-SAFE
+
+1. **AudioContext Unlock:** Create/resume `AudioContext` strictly on the first user gesture (click/tap). Display a subtle status if locked. Also include a friendly Bluetooth latency note in the metronome header (*"Usando fone Bluetooth? Ele gera atraso no metrônomo — prefira alto-falante ou cabo."*).
+2. **Lookahead Metronome Scheduler:**
+   - **NEVER** drive beats with raw `setInterval` playing sounds directly! Use a lookahead loop (`setTimeout` every `25 ms` scheduling notes up to `100 ms` ahead using `audioCtx.currentTime`).
+   - Track exact beat timestamps in a queue so **`PendulumSVG` animations sync cleanly** via `requestAnimationFrame` reading `audioCtx.currentTime`.
+   - Support time signatures: **`2/4`, `3/4`, `4/4`, `6/8`**, accented beat 1, subdivisions, **`Straight` ↔ `Swing` ratio** (approx. `0.50` straight vs `0.66` triplet swing / shuffle feel), and **`Gap Click`** mode (selectable: mute 1 bar every 2 or 4 bars to test internal clock, keeping visual beat indicator subtle/optionally hidden during muted bar!).
+3. **Karplus-Strong Plucked String Synthesizer:**
+   - Generate crisp, lightweight offline guitar string AudioBuffers using Karplus-Strong delay-line filtering with velocity/brightness control (warmer tone for bass strings `E/A/D`, brighter for treble `G/B/E`).
+   - Cache generated buffers by `(midiNote, durationBucket)` in a `Map` (with a sensible max cache size, e.g., 80 entries) so memory stays tiny.
+   - **Safety guards:** guard against `NaN`/`Infinity`, clamp buffer lengths for high/low frequencies (`sampleRate / freq >= 2`), apply smooth linear/exp fade-out to zero (no clicks/pops!), cap master output via `DynamicsCompressorNode` + master gain (`<= 0.7`) to prevent clipping when strumming 6 strings simultaneously, and track active `AudioBufferSourceNode`s so `stopAll()` cleanly disconnects everything on unmount/tab switch.
+4. **Separate Guide Stems:** Toggle switches for **Metrônomo** (`on/off`), **Violão-Guia** (`on/off`), and **Ambos**.
+5. **Strumming & Fingerpicking Playback:**
+   - Strum down: staggered delay ~18–26 ms from thickest sounding string to thinnest; strum up: reversed order across thinner strings.
+   - Percussive mute (`X` / `TCHAC`): short bandpass-filtered white-noise burst (~45 ms) simulating palm slap + string muting.
+   - Fingerpicking (`P-i-m-a`): pluck exact bass string (`P` dynamically chosen from chord root/lowest sounding note — 6th for `E/F/G`, 5th for `A/C/Bm`, 4th for `D/Dm`) followed by `i` (string 3), `m` (string 2), `a` (string 1).
+
+---
+
+## 5. ALL 7 APPLICATION MODULES & EXACT FEATURES
+
+### Navigation & Ergonomics (Dark Mode High Contrast)
+- Clean dark theme (`#0B0F14` bg, `#141B24` cards, `#F4F1EA` high-contrast text, `#FF8A00` primary amber accent — readable at ~1 meter with a guitar on the lap!).
+- Compact Top Header: App Title (`Violão Lab`) + Current Phase badge + **Afinador (`E–A–D–G–B–E`)** icon button + **Backup `.json`** button + **Bluetooth Warning** toggle icon.
+- Fixed Bottom Thumb Bar (5 large icons on mobile; sleek sidebar/top tabs on desktop):
+  1. **Hoje** (`HomeView` + `SessionRunnerView`)
+  2. **Treino** (`PracticeView`)
+  3. **Ouvido** (`EarRhythmView`)
+  4. **Braço & Roda** (`ExploreView` — Circle, Interval Hunter, Desmonta-Shapes, CAGED, Theory, Songs, MQM Index)
+  5. **Progresso** (`ProgressView`)
+- **Responsive Fretboard Rule:** Portrait screens (< 640px) render a **scrollable/sliding 5–6 fret window** with large tappable frets (`>= 40px` touch targets); landscape/desktop renders **12 frets comfortably**. Zero horizontal page overflow at `360px` width!
+
+### Module 1 — Guided Sessions (`HomeView` & `SessionRunnerView`)
+- **HomeView:** Minimalist 1-decision layout. Huge primary card: **"Sessão de Hoje (18 min)"** (auto-composed via 70/20/10 showing preview of the 5 blocks) + secondary card: **"Só 4 min (Manutenção de Calos)"** + compact Traffic Light counters (`Vermelho / Amarelo / Verde`) + current Phase Gate bar. Also show a gentle tip for returning players after a long gap (*"Retomando depois de meses? Prefira 2 tiros de 8 min em vez de 30 min diretos."*).
+- **18-Minute Fixed Mold (5 Blocks, built dynamically by `progressEngine`):**
+  1. **Aquecimento & Pêndulo (2 min):** alternating permutation/stretch ladder OR 1 min stretch + 1 min muted-string pendulum (*mão boba*).
+  2. **Foco Técnico Único (5 min):** 1 Bottleneck Vault pair + Swap X-Ray + metronome/auto ramp-up + barre micro-cycle (`40s ativo / 20s solta a mão`) + compatible lens.
+  3. **Teoria & Braço em Ação (4 min):** 1 mini-lesson card + Desmonta-Shapes / Interval Hunter / CAGED task for current Phase.
+  4. **Ouvido / Ritmo Rápido (3 min):** 6–8 SRS comparative ear questions OR 2 Tap Rhythm rounds.
+  5. **Música Real — Recompensa (4 min):** 1 Phase-matched song sheet in 3 Layers applying the trained skill.
+- **4-Minute Maintenance Mode (3 Blocks):** 1 min graduated stretch/gentle press (maintains callus keratin & cerebellar map) + 2 min 1 change/strum + 1 min ear quiz.
+- **Symptom Feedback Buttons** inside every physical block:
+  - Left-hand: `Limpo`, `Abafou corda`, `Abertura apertada`, `Montagem em escadinha`, `Pestana falhou`.
+  - Right-hand: `Limpo`, `Perdi o pêndulo`, `Mão travou na troca`, `TCHAC sujo`.
+  - Clicking immediately logs to `progressEngine`, triggers Sleep Rule or Safety Valves in real time, and updates the session dynamically!
+
+### Module 2 — Left-Hand Agility, Biomechanics & Right-Hand Lab (`PracticeView`)
+1. **4 Lenses Selector** on any chord group (e.g., `C-D-G`, `A-D-E`, `G-Em-C-D`, or user-chosen chords):
+   - **Raio-X (corda por corda)** — plays each string slowly to expose muted notes.
+   - **Batida** — runs the compatible strumming pattern with animated `PendulumSVG`.
+   - **Dedilhado** — runs compatible fingerpicking pattern, automatically highlighting the thumb (`P`) target bass string for every chord (`6ª`, `5ª`, or `4ª`).
+   - **Combo / Desafio** — switches between fingerpicking and strumming mid-progression (auto-unlocked when both sides are Yellow/Green!).
+2. **3 Anti-Sequence Modes** (destroying *serial chunking* / `C→D→G` lock-in):
+   - **Par Bidirecional (`A ↔ B`):** tracks and isolates both directions independently (`D→G` and `G→D`).
+   - **Permutador do Conjunto:** generates all unique order permutations of the chosen 3–4 chords (e.g., `C→D→G`, `D→G→C`, `G→C→D`, `G→D→C`, `C→G→D`, `D→C→G`) with **no immediate consecutive identical order**.
+   - **Sorteio no Tempo 3 (Unpredictable):** displays the **next** chord on **Beat 3** of a 4-beat bar (giving anticipation lead time), guaranteeing **no immediate repeat** of the same chord/transition and weighting transitions with higher failure counts.
+   - Explicit visual note distinguishing **Inversão de Ordem (motora)** vs **Inversão Harmônica (baixo trocado, ex. `C/E`, `G/B`)**.
+3. **Metronome Controls:** BPM slider (`35–180`), `Straight ↔ Swing` live toggle, signature (`2/4, 3/4, 4/4, 6/8`), `Gap Click`, **Auto Ramp-Up** (`+3 BPM` only after 4 consecutive clean cycles marked by user), **1-Minute Change Timer** (`Troca em 1 Minuto` with tap counter & personal best record), and **Barre Micro-Cycle Timer** (`40s ativo / 20s solta`).
+4. **Barre Protocols:** separate drill instructions for **Same-Shape Slide** (`F → G → A` — zero pressure, keep skin touching strings as rail, slide, re-engage) vs **String-Crossing / Shape-Change** (`F ↔ Bb`, `F#m ↔ Bm`, `E ↔ A` — 100% micro-release on offbeat before repositing fingers 2-3-4).
+5. **Left-Hand Agility Lab:**
+   - **All 24 unique permutations of 4 fingers** (`1-2-3-4` ... `4-3-2-1` — programmatically generated via recursive permutation function so `count === 24` with zero duplicates!), options for adjacent string climb/descent and **string skipping**, tracking personal best clean BPM per permutation.
+   - **Graduated Stretch Ladder** (active mobility, NOT aggressive passive pull): starts on **frets 7–9** (narrowest spacing) and steps **1 fret lower per clean session** toward frets 1–3; isolates finger pairs **`1–2`**, **`2–3`**, and **`3–4`**.
+   - **"Aterrissagem Fantasma" (Shape-in-the-Air)** interactive drill for `C` and block chords: guided visual steps (*2 mm off strings frozen -> 1 cm -> open hand -> tap leg -> land ALL fingers simultaneously*).
+   - **Legato drills** (*hammer-on / pull-off / slide*) + **"voo de dedo"** awareness tip.
+   - **`PostureDiagSVG` modal/drawer:** 90° hammer finger vs flat finger, "bico de pato" (outer bone edge right behind fret using natural arm weight leverage, not thumb pinch!) vs "bico de papagaio", elbow slightly tucked in, thumb centered behind middle finger, plus **string-action / nut-height check & capo tip**.
+6. **Right-Hand Parallel Ladder + 3-Layer Execution (`patterns.ts` + `PendulumSVG`):**
+   - **Strums (in order):**
+     1. Pêndulo Contínuo (`↓ ↑ ↓ ↑` muted)
+     2. Balada Básica (`4/4`)
+     3. POP Básica (`4/4`)
+     4. 6/8 Simplificada (`6/8`)
+     5. Baião Básico (`2/4` — covering *Asa Branca*)
+     6. Rock Inglês (+ Variação)
+     7. POP «TCHAC» (percussive `X` on beats 2 & 4)
+     8. Antecipação `^` (*Só Você* style)
+     9. Balada ECM
+     10. Bossa Nova (`2/4`)
+     11. Reggae (*Staccato / Legato / Muted* via left-hand pressure release)
+     12. 6/8 Completo
+     13. POP Swing (`Straight ↔ Swing` switch!)
+     14. Bossa Variação & Samba (anticipation on last 16th note)
+     15. Rock Inglês em Swing & POP em Swing ("paradinha embaixo, quica em cima")
+     16. Grooves Combinados (verse fingerpick -> chorus TCHAC)
+   - **Fingerpicking (parallel from Phase 1 on Green/open chords!):**
+     1. `P-i-m-a` solto (thumb in "X" over index, no anchored wrist)
+     2. Dedilhado Direto (`P-1-2-3`)
+     3. Dedilhado Vai e Vem (`P-1-2-3-2-1`)
+     4. Dedilhado `6/8`
+     5. Dedilhado Swing c/ *ghost note* ("gaguejado" before beat 1)
+     6. Peça Solo / Chord Melody intro guide (*Natalina*, *Águas de Março*, *Greensleeves*, *Minueto em Sol*, *Romance Anônimo* 9/8)
+   - **3-Layer Gate per pattern:** (1) *Mão Boba* (muted strings) -> (2) *Groove + 1 Acorde Parado* -> (3) *Groove + Troca / Música*. Include **string-zone indicator** (`bordões / meio / primas / cheio`, citing MQM right-hand trick: `D embaixo, A no meio, E em cima`).
+
+### Module 3 — Ear Training SRS, Tap Rhythm & Tablature/Posição V (`EarRhythmView`)
+- **Comparative SRS Ear Quiz** (all synthesized live with Karplus-Strong + Web Audio, replay button, immediate corrective audio *after* answer):
+  1. `Straight vs. Swing` (same riff/beat played both ways)
+  2. Time Signatures (`2/4`, `3/4`, `4/4`, `6/8` with subtle drum/kick-snare cue)
+  3. Ascending Intervals (`2m..8J` with optional MQM song-mnemonic hint!)
+  4. Triads: `Maior vs. Menor` (expanding to `dim` / `aug`)
+  5. Tetrads: `X7`, `X7M`, `Xm7`, `Xm7(b5)`, `Xº`
+  6. Dominant Tension Target (`V7(9/13) -> I` vs `V7(b9/b13) -> Im`)
+  7. Short Progressions Dictation (`I-IV-V`, `I-V-VIm-IV`, `I-IIm-IIIm-IIm`, `IIm7-V7-I7M`)
+  - Track per-category SRS accuracy so confused pairs come back more frequently!
+- **Tap Rhythm Trainer:** displays clean rhythm notation SVG for **quarter/eighth notes (`colcheias`)** and **the 4 sixteenth-note cells (`semicolcheias 01–04` from MQM)**, counts in 1 bar, runs metronome, user taps screen button or `Spacebar`, calculates **timing error in `ms` per hit** (early/on-time/late visual bar & average accuracy %). Include a small `±40 ms` forgiving "no tempo" window on touch devices and debounce unintended double-fires!
+- **Position V (frets 5–8) & Tablature Micro-Reader:** interactive mini-reader teaching tablature lines (string 1 on top -> string 6 on bottom) + reading natural notes in frets 5–8 with audio confirmation.
+
+### Module 4 — Circle of Fifths, Fretboard Geometry, Theory & Songs (`ExploreView`)
+Sub-tabs inside `ExploreView`:
+1. **Círculo das Quintas:** Interactive SVG wheel; clicking a key highlights all 7 diatonic chords (with proper enharmonic spelling!), distinguishes `I-IV-V` neighbors vs `IIm-IIIm-VIm` minors vs `VIIm7(b5)`, plays each chord's audio, and has a **"Treinar este Campo"** button that loads those chords straight into `PracticeView`.
+2. **Caça aos Intervalos (Fretboard Game):** Lights up a random root `T` on the SVG fretboard; asks user to click `3m`, `3M`, `4J`, `5J`, `7m`, `7M`, `8J`, or `Trítono` (`4A/5d`). Shows visual hint & explicitly highlights the **`G → B` `+1 casa` exception** when the target crosses strings 3 and 2. Plays both notes harmonically & melodically on answer.
+3. **Desmonta-Shapes (Animated Morphing SVG):** Let user pick a root family (**`C` open morph**, **`C` 5th-string A-shape morph** [`C → Cm → C7M → C7 → Cm7 → Cm7(b5)`], or **`F` 6th-string E-shape morph** [`F → Fm → F7 → Fm7 → F7M shell → Fm7(b5)`]). Unchanged fingers stay visually locked; moved fingers animate smoothly to their new frets, colored interval badges update live, 1-line PT-BR explanation tells *which degree changed and why the mood shifted*, and audio plays *before → after*!
+4. **CAGED Prático & Tríades/Shell Voicings:** Explicit visual hierarchy note (*"CAGED não é o mais importante — primeiro vêm Tempo, Intervalos e Recortes de 3–4 cordas"*). Shows **3-string triads** & **Shell Voicings (`T–3ª–7ª`)**, plus practical CAGED focused on **`E`, `A`, `D` shapes** + **partial cutouts of `C` and `G`** (warning against painful full-barre `C`/`G`!). Includes challenge: *"Toque `D → G → C` sem sair de um bloco de 4 casas!"*.
+5. **Teoria Modular + Provas Corrigidas (`lessons.ts`):** Crisp, concise interactive lesson cards covering the MQM progression (Meses 1–9) with playable audio examples, **Régua de Intervalos (0–12 semitons + Regra do 9)**, **Código EUA vs. Brasil**, **4-Step "Acordes com Nome Feio" Ladder**, **Teste de Harmonia 1 (corrigido, 10 pts)** and **Prova de Percepção 1 (corrigida, 10 pts, corte 7,0)** — with automatic grading & explanations fixing every MQM PDF error! Also includes a compact teaser card for **Ponte Nível II** (T/S/D functions, II-V-I, secondary dominants, harmonic/melodic minor, pentatonic).
+6. **Repertório 3 Camadas (`songs.ts`) + Índice Espelho MQM:**
+   - **NO copyrighted lyrics!** Each of the **15 V1 songs** includes: title, artist, Phase (1–5), MQM book/lesson reference, time signature, suggested BPM, linked strum/fingerpicking pattern ID, sections with chord arrays, **Layer 1 Toggle (`Cifra ↔ Graus` + live `Mudar Tom` transposer)**, **Layer 2 Toggle (`Simplificada / Aberta + dica capo` ↔ `Versão do Curso` ↔ `Recorte 3–4 cordas`)**, **Layer 3 Card (`Por que esta música está aqui?` + exact audit alerts)**, and **"Praticar no Lab"** button sending its chords straight into `PracticeView`!
+   - Pre-seed these 15 representative MQM study entries (label simplified/didactic progressions transparently as *"Progressão didática espelho MQM — edite livremente se quiser ajustar ao seu PDF"*):
+     1. *Flores* (Phase 1 — `A-D-E`, POP Básica)
+     2. *É o Amor* (Phase 1 — `A-E-D-A`, Balada Básica — note: `D embaixo / A meio / E em cima`)
+     3. *Knocking on Heaven's Door* (Phase 1 — `G-D-Am` / `G-D-C`, Balada Básica)
+     4. *Asa Branca* (Phase 1 — `A-D-E`, Baião Básico — covers missing Baião in bonus booklet)
+     5. *Preta Pretinha* (Phase 1 — `A-D-E` + alert chromatic descent `D Dm C#m Cm Bm7 E7`)
+     6. *Trem Bala* (Phase 1 — `A-D-E` + alert `A9/D9` ending)
+     7. *Pais e Filhos* (Phase 2 — `G-D-Em-C`, POP «TCHAC»)
+     8. *Catedral* (Phase 2 — `G-Em-C-D`, POP «TCHAC»)
+     9. *Só Você* (Phase 2 — `^` anticipation focus)
+     10. *Na Estrada* (Phase 2 — pure barre drill fret 7)
+     11. *Tempo Perdido* (Phase 2 — barre + changes `C-Am7-Bm7-Em` didactic)
+     12. *Mentiras* (Phase 2/4 — Dedilhado Direto `P-1-2-3` + descending bass note)
+     13. *Águas de Março* (Phase 3 — `X7M` / descending bass / Chord Melody intro)
+     14. *Te Ver* (Phase 3 — Reggae *Staccato/Legato/Muted*)
+     15. *Lindeza* (Phase 4/5 — `Xm7(b5)` + functional Roman numeral note with secondary dominants `V/VI`, `V/III`, `V/II`!)
+   - Include **"+ Nova Ficha / Editar"** (`SongEditorModal.tsx`) so the user can modify any chord bar directly from their Telegram PDFs and save/export it!
+   - Include collapsible **Índice Espelho MQM & Auditoria** listing Theory M1–M9 and Guitar M1–M8 in correct study order with all known PDF gaps/duplicates/typos flagged.
+
+### Module 5 — Progress & Utility (`ProgressView` & `TunerModal`)
+- **Mastery Bars** by pillar (Left Hand, Right Hand, Theory, Ear, Rhythm) — **NO punitive streak counter that guilts the user for missing a day!**
+- **Phase 1–5 Gates** clearly displaying what unlocks the next phase.
+- **Bottleneck Vault Table** showing every tracked pair/chord, its Traffic Light status, `cleanDayDates.length / 3` sleep-consolidation badge, most frequent symptom tag, and manual quick-test/reset option.
+- **BPM Personal Records** across the 24 finger permutations and chord pairs.
+- **Backup Panel:** Export full state to timestamped `.json`, Import `.json` with strict schema validation & user confirmation, and Reset Progress with double confirmation.
+- **Tuner Modal:** Clean pluckable reference tones (`E2, A2, D3, G3, B3, E4`) + quick string-action/capo setup checklist.
+
+---
+
+## 6. PWA, PERSISTENCE & TECHNICAL RELIABILITY RULES
+
+- Include a valid `manifest.webmanifest` (dark theme `#0B0F14`, SVG app icon data URL or static icon in `public/`).
+- Wrap **Service Worker** registration (`sw.js`) safely with `if ('serviceWorker' in navigator && import.meta.env.PROD)` and `.catch(() => {})` so it **NEVER crashes inside Google AI Studio preview iframes or non-HTTPS dev contexts**.
+- Safe `localStorage`: wrap all reads/writes in `try/catch`; version state (`schemaVersion: 1`); run automatic default-merge/migration when fields are added or corrupted JSON is detected; validate imported `.json` before replacing state!
+- Zero stale React closures inside `requestAnimationFrame` / audio lookahead timers — always read live BPM/swing/muted state via `useRef`s synced cleanly to React state, and cancel timers/audio nodes cleanly inside `useEffect` cleanup.
+- Ensure `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">` and respect safe-area insets for bottom nav bar on mobile.
+
+---
+
+## 7. VERIFIED CORE CHORD VOICINGS (LOW `s6` → HIGH `s1`, `-1` = MUTE)
+
+Verify all displayed notes dynamically against `OPEN_STRING_MIDI + fret` (`[40, 45, 50, 55, 59, 64]`):
+- `C`: `[-1, 3, 2, 0, 1, 0]` (fingers `[0, 3, 2, 0, 1, 0]`)
+- `C7M` (open): `[-1, 3, 2, 0, 0, 0]`
+- `C7` (open): `[-1, 3, 2, 3, 1, 0]`
+- `G`: `[3, 2, 0, 0, 0, 3]` (fingers `[2, 1, 0, 0, 0, 3]` — also support `[3, 2, 0, 0, 3, 3]`)
+- `G/B`: `[-1, 2, 0, 0, 0, 3]`
+- `C/E`: `[0, 3, 2, 0, 1, 0]`
+- `D`: `[-1, -1, 0, 2, 3, 2]`
+- `Dm`: `[-1, -1, 0, 2, 3, 1]`
+- `A`: `[-1, 0, 2, 2, 2, 0]`
+- `Am`: `[-1, 0, 2, 2, 1, 0]`
+- `Am7`: `[-1, 0, 2, 0, 1, 0]`
+- `A7sus4`: `[-1, 0, 2, 0, 3, 0]`
+- `E`: `[0, 2, 2, 1, 0, 0]`
+- `Em`: `[0, 2, 2, 0, 0, 0]`
+- `E7M(9)`: `[0, -1, 1, 1, 0, 2]`
+- `A7M(9)`: `[-1, 0, 2, 1, 0, 0]`
+- `A7M(9)/C#` (compact): `[-1, 4, 2, 1, 0, 0]` *(explicit note: omits A, enharmonic to C#m7 voicing used functionally as `A7M(9)/C#`)*
+- `F` (barre): `[1, 3, 3, 2, 1, 1]`
+- `Fm` (barre): `[1, 3, 3, 1, 1, 1]`
+- `F7` (barre): `[1, 3, 1, 2, 1, 1]`
+- `Fm7` (barre): `[1, 3, 1, 1, 1, 1]`
+- `F7M` (easy open): `[-1, -1, 3, 2, 1, 0]` · `F7M` (shell): `[1, -1, 2, 2, 1, -1]`
+- `Fm7(b5)` (compact root-6): `[1, -1, 1, 1, 0, -1]`
+- `F/E` (pedal bass): `[0, -1, 3, 2, 1, 1]`
+- `F#m` (barre fret 2): `[2, 4, 4, 2, 2, 2]`
+- `Bm` (barre fret 2): `[-1, 2, 4, 4, 3, 2]`
+- `Bb` (barre fret 1): `[-1, 1, 3, 3, 3, 1]`
+- `C` A-shape morph group (fret 3): `C` `[-1,3,5,5,5,3]` → `Cm` `[-1,3,5,5,4,3]` → `C7M` `[-1,3,5,4,5,3]` → `C7` `[-1,3,5,3,5,3]` → `Cm7` `[-1,3,5,3,4,3]` → `Cm7(b5)` `[-1,3,4,3,4,-1]`
+- `Cdim` / `Cº` (movable compact): `[-1, 3, 4, 2, 4, -1]` (verify: C3=48, Gb3=54, A3=57, Eb4=63 → `T, 5d, 7d, 3m`!)
+- Also derive transposed movable shapes accurately for `D`, `G`, `A`, `E`, etc. by adding fret offsets and verifying MIDI pitches!
+
+---
+
+## 8. MANDATORY SELF-AUDIT, BUG CHECK & VERIFICATION (DO BEFORE FINISHING)
+
+After building all files, **STOP, REVIEW EVERY FILE, AND VERIFY** all 15 points below. Fix any bug immediately before presenting the app:
+
+1. **TypeScript & Build Cleanliness:** Zero TS errors, zero missing imports, zero unused broken refs, zero React key warnings.
+2. **Audio Scheduler Accuracy & Cleanup:** Verify `audioEngine.ts` uses `audioCtx.currentTime` lookahead (NOT raw `setInterval` playing sounds), updates `PendulumSVG` safely via `requestAnimationFrame`, and stops/cleans all oscillators/buffers on pause/unmount. Confirm no `NaN`/`Infinity` or clipping in Karplus-Strong.
+3. **Mobile Audio & Bluetooth:** Confirm `audioCtx.resume()` triggers on first user interaction; Bluetooth latency warning is visible; zero console crashes if AudioContext starts suspended.
+4. **Enharmonic Spelling Check:** Test `getMajorScale('F')` → must contain `Bb` (NEVER `A#`). Check `getMajorScale('Bb')` → `Bb, C, D, Eb, F, G, A`. Check `3M` of `A#` quiz → `C𝄪`.
+5. **Chord Formula & MIDI Sanity Check:** Verify every chord in `chords.ts` produces exact expected pitch classes via `OPEN_STRING_MIDI + fret`. Verify `X7M = T+3M+5J+7M`, `D+F+Ab = Ddim`, `Db+Eb+Ab+Cb = Db7sus2`.
+6. **G→B Fretboard Exception Check:** Confirm Interval Hunter accurately accepts `+3` frets for `5J` crossing `G→B` (e.g., string 3 fret 2 `A3` → string 1 fret 5 `A4` is `8J`, string 3 fret 2 `A3` → string 2 fret 5 `E4` is `5J` = `+3` frets) and `+2` frets when NOT crossing `G→B`.
+7. **24 Permutations Integrity:** Confirm permutation generator produces **exactly 24 unique 4-finger arrays** (`[1,2,3,4]` through `[4,3,2,1]`).
+8. **Anti-Sequence Modes Check:** Confirm Permutador never emits the exact same order twice in a row, and Tempo-3 Random emits the **next** chord on Beat 3 without repeating the immediately preceding chord.
+9. **Sleep Rule Local Date Check:** Confirm `cleanDayDates` uses **local `YYYY-MM-DD`** (`getFullYear()`, `getMonth()+1`, `getDate()`), NOT `.toISOString().slice(0,10)`. Confirm 3 clean hits on the *same* day keep the item `yellow` (NOT `green`!).
+10. **Safety Valves Check:** Confirm logging `pestana` twice consecutively triggers the Anti-Fatigue switch to Ear/Circle; 2 combo errors trigger Right-Hand simplification first; 3 stuck BPM days trigger packaging change suggestion.
+11. **Known × New Matrix Check:** Confirm `C ↔ F` (Red) defaults to `Raio-X Lento`, while `Em ↔ Am` / `A ↔ D` (Green) immediately allows new right-hand strums and fingerpicking (`P-i-m-a`, `Direto`, `Vai e Vem`).
+12. **Song Transposer & Zero Lyrics Check:** Confirm `Mudar Tom` correctly transposes `IIm`, `IV7M`, `Xm7(b5)`, and slash basses (`G/B` -> `A/C#` up 1 tone). Confirm zero copyrighted lyrics exist anywhere in `songs.ts`.
+13. **Tap Rhythm Accuracy:** Confirm `Spacebar` (with `e.preventDefault()`) and touch taps measure ms offset against actual scheduled `audioCtx.currentTime` beat times (accounting for audio latency cleanly), with double-tap debounce.
+14. **Storage & Resilience:** Confirm corrupted JSON import shows a clear PT-BR error without wiping existing data; valid JSON import restores state completely; `localStorage` errors are caught gracefully. Confirm SW registration never throws in preview iframes.
+15. **Responsive 360px Mobile Check:** Confirm portrait fretboard renders a sliding 5–6 fret window with large tap targets, dark mode text contrast is readable, and zero horizontal overflow occurs across all 5 tabs.
+
+At the end of your response (in **Brazilian Portuguese**), provide a concise **Relatório de Revisão e Testes** listing:
+- Which items of the 15-point checklist you audited and any bugs you caught and fixed;
+- Any intentional V2 deferrals (e.g., mic tuner, cloud sync, full 40+ song catalog, timed full-length tests);
+- Clear 2-line instructions on how to test the generated app on PC and install it as a PWA on Android/iOS.
