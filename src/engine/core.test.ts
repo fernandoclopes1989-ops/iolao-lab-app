@@ -19,7 +19,7 @@ import {
   spellInterval,
   transposeChordSymbol,
 } from '../data/musicTheory';
-import { SWAP_XRAY_DATA, verifyChordLibrary } from '../data/chords';
+import { SWAP_XRAY_DATA, getChordById, verifyChordLibrary } from '../data/chords';
 import {
   CURRICULUM_COUNTS,
   CURRICULUM_LESSONS,
@@ -29,6 +29,7 @@ import {
   EAR_EXAM_WEIGHTS,
   HARMONY_EXAM_ITEMS,
   HARMONY_EXAM_SECTIONS,
+  INLINE_EAR_BANK,
 } from '../data/exams';
 import {
   SRS_INTERVALS,
@@ -36,12 +37,15 @@ import {
   buildMissionPlan,
   buildSessionPlan,
   clearPrepopulatedVault,
+  computeNextSuggestedBpm,
   createInitialState,
+  getBpmProgressKey,
   getDueSrsQueue,
   getKnownXNewRecommendation,
   getXpLevelInfo,
   pickNextPermutatorOrder,
   pickNextRandomBeat3Chord,
+  recordBpmEvaluation,
   recordEarExam,
   recordHarmonyExam,
   recordLessonOutcome,
@@ -59,7 +63,11 @@ import {
   getWarmupPart1QuickGuide,
   getWarmupPart2QuickGuide,
 } from '../data/quickGuides';
-import { parseImportedJson, validateAndMigrateState } from './storage';
+import {
+  clampDeviceZoomPct,
+  parseImportedJson,
+  validateAndMigrateState,
+} from './storage';
 import {
   getSupabaseClient,
   hasMeaningfulLocalProgress,
@@ -572,4 +580,71 @@ test('Optional Supabase sync falls back cleanly when env vars are missing and ha
   });
   assert.equal(conflictRes.action, 'conflict');
 });
+
+test('Inline Ear Bank voicings, G_alt 4-finger chord, Smart BPM, Dynamic Block 5 QuickGuide & Device Zoom', () => {
+  // 1) Every inline ear question resolves chordId, compareChordId, optionAChordId, optionBChordId (including Caug & B)
+  assert.ok(INLINE_EAR_BANK.length >= 12);
+  for (const q of INLINE_EAR_BANK) {
+    assert.ok(getChordById(q.chordId), `Missing chordId ${q.chordId} in ${q.id}`);
+    assert.ok(getChordById(q.compareChordId), `Missing compareChordId ${q.compareChordId} in ${q.id}`);
+    assert.ok(getChordById(q.optionAChordId), `Missing optionAChordId ${q.optionAChordId} in ${q.id}`);
+    assert.ok(getChordById(q.optionBChordId), `Missing optionBChordId ${q.optionBChordId} in ${q.id}`);
+  }
+
+  // 2) G_alt (G 4 dedos com Ré na 2ª corda) voicing
+  const g4 = getChordById('G_alt');
+  assert.ok(g4);
+  assert.equal(g4.label, 'G 4 dedos (com Ré na 2ª)');
+  assert.deepEqual(g4.frets, [3, 2, 0, 0, 3, 3]);
+  assert.deepEqual(g4.fingers, [2, 1, 0, 0, 3, 4]);
+
+  // 3) Smart BPM rules (+4 <80, +2 >=80, keep on quase, -4 min 40 on travou)
+  assert.equal(getBpmProgressKey('pair_c_g'), 'C_G');
+  assert.equal(getBpmProgressKey('V04'), 'V04');
+  assert.equal(computeNextSuggestedBpm(64, 'limpo'), 68);
+  assert.equal(computeNextSuggestedBpm(80, 'limpo'), 82);
+  assert.equal(computeNextSuggestedBpm(72, 'quase'), 72);
+  assert.equal(computeNextSuggestedBpm(64, 'travou'), 60);
+  assert.equal(computeNextSuggestedBpm(42, 'travou'), 40);
+
+  let s = createInitialState('2026-12-24');
+  // Legacy state missing bpmProgress & settings.gChordStyle migrates cleanly
+  const legacyMissingBpm = validateAndMigrateState({
+    ...s,
+    bpmProgress: undefined,
+    settings: { ...s.settings, gChordStyle: undefined },
+  });
+  assert.equal(legacyMissingBpm.ok, true);
+  assert.deepEqual(legacyMissingBpm.state.bpmProgress, {});
+  assert.equal(legacyMissingBpm.state.settings.gChordStyle, 'pincer');
+
+  const e1 = recordBpmEvaluation(s, 'pair_c_g', 64, 'limpo', { syncItemId: 'pair_c_g' });
+  assert.equal(e1.entry.ultimoBpm, 64);
+  assert.equal(e1.entry.melhorBpmLimpo, 64);
+  assert.equal(e1.entry.proximoBpmSugerido, 68);
+  assert.equal(e1.entry.tentativas, 1);
+  assert.equal(e1.state.items.pair_c_g.currentBpm, 68);
+
+  const e2 = recordBpmEvaluation(e1.state, 'pair_c_g', 68, 'travou', { syncItemId: 'pair_c_g' });
+  assert.equal(e2.entry.ultimoBpm, 68);
+  assert.equal(e2.entry.melhorBpmLimpo, 64); // Keeps best clean BPM
+  assert.equal(e2.entry.proximoBpmSugerido, 64);
+  assert.equal(e2.entry.tentativas, 2);
+
+  // 4) Dynamic QuickGuide for Block 5 ('down1' vs 'down4')
+  const q1 = getBlock5VaultQuickGuide(getChordById('C'), getChordById('G_pincer'), 'C ↔ G', 'down1');
+  const q4 = getBlock5VaultQuickGuide(getChordById('C'), getChordById('G_pincer'), 'C ↔ G', 'down4');
+  assert.match(q1.maoDireitaDirecao, /1 descida no tempo 1/i);
+  assert.match(q4.maoDireitaDirecao, /4 descidas/i);
+  assert.notEqual(q1.mapaDeTempos, q4.mapaDeTempos);
+
+  // 5) Device-only Zoom clamping (5% steps between 85% and 150%) and not stored inside StorageState
+  assert.equal(clampDeviceZoomPct(50), 85);
+  assert.equal(clampDeviceZoomPct(102), 100);
+  assert.equal(clampDeviceZoomPct(114), 115);
+  assert.equal(clampDeviceZoomPct(200), 150);
+  assert.equal('deviceZoomPct' in s, false);
+  assert.equal('deviceZoomPct' in s.settings, false);
+});
+
 

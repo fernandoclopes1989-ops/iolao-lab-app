@@ -387,6 +387,31 @@ export interface Lesson6Block {
   tags: string[];
 }
 
+export type GChordStyle = 'pincer' | 'classic' | 'four_fingers';
+
+export type BpmEvaluation = 'limpo' | 'quase' | 'travou';
+
+export interface BpmProgressEntry {
+  ultimoBpm: number;
+  melhorBpmLimpo: number | null;
+  ultimaAvaliacao: BpmEvaluation;
+  tentativas: number;
+  proximoBpmSugerido: number;
+}
+
+export interface ActiveMissionSnapshot {
+  plan: SessionPlan;
+  blocoAtual: number; // 0-based index
+  degrauAtual: number; // 1..4
+  tempoRestante: number; // seconds left in current block
+  itensConcluidos: number[]; // completed block indices
+  cleanCount: number;
+  failCount: number;
+  fatigueDiverted: boolean;
+  savedDate: string;
+  savedAt: string;
+}
+
 export interface UserSettings {
   masterVolume: number; // 0..0.7
   reverbMode: ReverbMode;
@@ -399,6 +424,7 @@ export interface UserSettings {
   notationRegion: NotationRegion;
   defaultSpeed: DidacticSpeed;
   countInBars: 0 | 1 | 2;
+  gChordStyle?: GChordStyle;
 }
 
 export interface StorageState {
@@ -412,6 +438,7 @@ export interface StorageState {
   earStats: Record<EarCategoryId, EarCategoryStats>;
   permBpmRecords: Record<string, number>;
   oneMinChangeRecords: Record<string, number>;
+  bpmProgress: Record<string, BpmProgressEntry>;
   stretchLadderFret: number; // 7 (7-9), 5 (5-8), 3 (3-6), 1 (1-4)
   stretchCleanStreak: number; // consecutive "Limpo" completions at current stretch region
   stretchPattern: StretchPatternId; // '1-2-3' | '2-3-4' | '1-2-3-4'

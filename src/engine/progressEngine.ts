@@ -1,6 +1,8 @@
 import {
   AchievementBadge,
   AchievementId,
+  BpmEvaluation,
+  BpmProgressEntry,
   EarCategoryId,
   EarCategoryStats,
   LadderStep,
@@ -435,6 +437,7 @@ export function createInitialState(today: string = getLocalDateString()): Storag
     },
     permBpmRecords: {},
     oneMinChangeRecords: {},
+    bpmProgress: {},
     stretchLadderFret: 7,
     stretchCleanStreak: 0,
     stretchPattern: '1-2-3',
@@ -476,6 +479,7 @@ export function createInitialState(today: string = getLocalDateString()): Storag
       notationRegion: 'BR',
       defaultSpeed: 1,
       countInBars: 1,
+      gChordStyle: 'pincer',
     },
   };
 }
@@ -773,6 +777,98 @@ export function recordEarExam(
   };
   nextState = touchStreak(nextState, today);
   return checkAndUnlockAchievements(nextState, today);
+}
+
+const BPM_PAIR_KEY_MAP: Record<string, string> = {
+  pair_c_g: 'C_G',
+  pair_c_f: 'C_F',
+  pair_a_bm: 'A_Bm',
+  pair_fsharpm_bm: 'F#m_Bm',
+  pair_f_bb: 'F_Bb',
+};
+
+/** Maps internal item ids (e.g. pair_c_g) to clean readable bpmProgress keys (e.g. C_G, T01). */
+export function getBpmProgressKey(id: string): string {
+  return BPM_PAIR_KEY_MAP[id] ?? id;
+}
+
+/** Calculates next suggested BPM: limpo (+4 <80, +2 >=80), quase (same), travou (-4, min 40). */
+export function computeNextSuggestedBpm(currentBpm: number, evaluation: BpmEvaluation): number {
+  const safe = Math.max(40, Math.min(180, Math.round(currentBpm)));
+  if (evaluation === 'limpo') {
+    const step = safe < 80 ? 4 : 2;
+    return Math.min(180, safe + step);
+  }
+  if (evaluation === 'travou') {
+    return Math.max(40, safe - 4);
+  }
+  return safe;
+}
+
+/**
+ * Records BPM progression for an exercise or chord exchange, updating melhorBpmLimpo,
+ * tentativas, and proximoBpmSugerido cleanly (safe when bpmProgress is empty/legacy).
+ */
+export function recordBpmEvaluation(
+  state: StorageState,
+  rawKey: string,
+  practicedBpm: number,
+  evaluation: BpmEvaluation,
+  options?: { syncItemId?: string }
+): { state: StorageState; entry: BpmProgressEntry; messagePt: string } {
+  const key = getBpmProgressKey(rawKey);
+  const safeBpm = Math.max(40, Math.min(180, Math.round(practicedBpm)));
+  const prevMap = state.bpmProgress ?? {};
+  const prev = prevMap[key] ?? prevMap[rawKey];
+  const proximoBpmSugerido = computeNextSuggestedBpm(safeBpm, evaluation);
+  const melhorBpmLimpo =
+    evaluation === 'limpo'
+      ? Math.max(prev?.melhorBpmLimpo ?? 0, safeBpm)
+      : prev?.melhorBpmLimpo ?? null;
+
+  const entry: BpmProgressEntry = {
+    ultimoBpm: safeBpm,
+    melhorBpmLimpo,
+    ultimaAvaliacao: evaluation,
+    tentativas: (prev?.tentativas ?? 0) + 1,
+    proximoBpmSugerido,
+  };
+
+  let nextItems = state.items;
+  if (options?.syncItemId && state.items[options.syncItemId]) {
+    nextItems = {
+      ...state.items,
+      [options.syncItemId]: {
+        ...state.items[options.syncItemId],
+        currentBpm: proximoBpmSugerido,
+        lastBpmRecord:
+          evaluation === 'limpo'
+            ? Math.max(state.items[options.syncItemId].lastBpmRecord, safeBpm)
+            : state.items[options.syncItemId].lastBpmRecord,
+      },
+    };
+  }
+
+  const messagePt =
+    evaluation === 'limpo'
+      ? `Saiu limpo a ${safeBpm} BPM! Próxima meta sugerida: ${proximoBpmSugerido} BPM.`
+      : evaluation === 'quase'
+        ? `Quase lá a ${safeBpm} BPM — mantendo ${proximoBpmSugerido} BPM para consolidar.`
+        : `Sem pressão: reduzimos para ${proximoBpmSugerido} BPM para limpar a execução.`;
+
+  return {
+    state: {
+      ...state,
+      lastUpdated: new Date().toISOString(),
+      items: nextItems,
+      bpmProgress: {
+        ...prevMap,
+        [key]: entry,
+      },
+    },
+    entry,
+    messagePt,
+  };
 }
 
 export interface FeedbackOutcome {

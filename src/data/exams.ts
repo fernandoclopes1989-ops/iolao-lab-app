@@ -446,3 +446,31 @@ export const DICTATION_ANSWER_2BAR: {
   ],
   label: 'Ditado 2 compassos (4/4 — grade de colcheias)',
 };
+
+export interface InlineEarQuestion {
+  id: string;
+  prompt: string;
+  chordId: string;
+  compareChordId: string;
+  optionAChordId: string;
+  optionBChordId: string;
+  answer: string;
+  category: 'triads' | 'tetrads';
+  options: Array<{ id: string; label: string }>;
+}
+
+export const INLINE_EAR_BANK: InlineEarQuestion[] = [
+  { id: 'eb1', prompt: 'Acorde Maior ou Menor? (E vs. Em)', chordId: 'Em', compareChordId: 'E', optionAChordId: 'E', optionBChordId: 'Em', answer: 'm', category: 'triads', options: [{ id: 'M', label: 'Maior (E)' }, { id: 'm', label: 'Menor (Em)' }] },
+  { id: 'eb2', prompt: 'Acorde Maior ou Menor? (A vs. Am)', chordId: 'A', compareChordId: 'Am', optionAChordId: 'A', optionBChordId: 'Am', answer: 'M', category: 'triads', options: [{ id: 'M', label: 'Maior (A)' }, { id: 'm', label: 'Menor (Am)' }] },
+  { id: 'eb3', prompt: 'Acorde Maior ou Menor? (D vs. Dm)', chordId: 'Dm', compareChordId: 'D', optionAChordId: 'D', optionBChordId: 'Dm', answer: 'm', category: 'triads', options: [{ id: 'M', label: 'Maior (D)' }, { id: 'm', label: 'Menor (Dm)' }] },
+  { id: 'eb4', prompt: '7ª Maior ou Dominante? (G7M vs. G7)', chordId: 'G7M', compareChordId: 'G7', optionAChordId: 'G7M', optionBChordId: 'G7', answer: '7M', category: 'tetrads', options: [{ id: '7M', label: '7ª Maior (G7M)' }, { id: '7', label: 'Dominante (G7)' }] },
+  { id: 'eb5', prompt: '7ª Maior ou Dominante? (C7M vs. C7)', chordId: 'C7M', compareChordId: 'C7', optionAChordId: 'C7M', optionBChordId: 'C7', answer: '7M', category: 'tetrads', options: [{ id: '7M', label: '7ª Maior (C7M)' }, { id: '7', label: 'Dominante (C7)' }] },
+  { id: 'eb6', prompt: '7ª Maior ou Dominante? (D7M vs. D7)', chordId: 'D7', compareChordId: 'D7M', optionAChordId: 'D7M', optionBChordId: 'D7', answer: '7', category: 'tetrads', options: [{ id: '7M', label: '7ª Maior (D7M)' }, { id: '7', label: 'Dominante (D7)' }] },
+  { id: 'eb7', prompt: 'Maior ou Diminuto? (D vs. Ddim)', chordId: 'Ddim', compareChordId: 'D', optionAChordId: 'D', optionBChordId: 'Ddim', answer: 'dim', category: 'triads', options: [{ id: 'M', label: 'Maior (D)' }, { id: 'dim', label: 'Diminuto (Ddim)' }] },
+  { id: 'eb8', prompt: 'Menor c/ 7ª ou Meio-Diminuto? (Fm7 vs. Fm7b5)', chordId: 'Fm7b5', compareChordId: 'Fm7', optionAChordId: 'Fm7', optionBChordId: 'Fm7b5', answer: 'm7b5', category: 'tetrads', options: [{ id: 'm7', label: 'Menor 7 (Fm7)' }, { id: 'm7b5', label: 'Meio-Diminuto (Fm7b5)' }] },
+  { id: 'eb9', prompt: 'Maior ou Menor em Pestana? (B vs. Bm)', chordId: 'Bm', compareChordId: 'B', optionAChordId: 'B', optionBChordId: 'Bm', answer: 'm', category: 'triads', options: [{ id: 'M', label: 'Maior (B)' }, { id: 'm', label: 'Menor (Bm)' }] },
+  { id: 'eb10', prompt: 'Maior ou Menor? (F vs. F#m)', chordId: 'Fsharp_m', compareChordId: 'F', optionAChordId: 'F', optionBChordId: 'Fsharp_m', answer: 'm', category: 'triads', options: [{ id: 'M', label: 'Maior (F)' }, { id: 'm', label: 'Menor (F#m)' }] },
+  { id: 'eb11', prompt: 'Maior ou Aumentado? (C vs. Caug)', chordId: 'Caug', compareChordId: 'C', optionAChordId: 'C', optionBChordId: 'Caug', answer: 'aug', category: 'triads', options: [{ id: 'M', label: 'Maior (C)' }, { id: 'aug', label: 'Aumentado (Caug)' }] },
+  { id: 'eb12', prompt: 'Dominante ou Suspenso? (A7 vs. A7sus4)', chordId: 'A7sus4', compareChordId: 'A7', optionAChordId: 'A7', optionBChordId: 'A7sus4', answer: 'sus4', category: 'tetrads', options: [{ id: '7', label: 'Dominante (A7)' }, { id: 'sus4', label: 'Suspenso (A7sus4)' }] },
+];
+

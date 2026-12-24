@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   Compass,
   HelpCircle,
+  Maximize2,
   Music,
   Play,
   RefreshCw,
@@ -38,6 +39,7 @@ import { ChordMorphSVG } from '../visuals/ChordMorphSVG';
 import { SwapXRaySVG } from '../visuals/SwapXRaySVG';
 import { PostureDiagSVG } from '../visuals/PostureDiagSVG';
 import { TactileStepper } from '../ui/TactileStepper';
+import { DiagramZoomModal } from '../modals/DiagramZoomModal';
 
 interface LabFretboardViewProps {
   state: StorageState;
@@ -98,6 +100,7 @@ export const LabFretboardView: React.FC<LabFretboardViewProps> = ({ state, onUpd
   const [slashInput, setSlashInput] = useState('D7/F#');
   const [fieldKey, setFieldKey] = useState('A');
   const [showLevel2Only, setShowLevel2Only] = useState(false);
+  const [chordZoomOpen, setChordZoomOpen] = useState(false);
 
   const selectedChord: ChordVoicing = useMemo(() => {
     if (bridgeActive) {
@@ -639,6 +642,17 @@ export const LabFretboardView: React.FC<LabFretboardViewProps> = ({ state, onUpd
 
           {mode === 'chord' && (
             <div className="rounded-xl bg-[#10161F] border border-[#243040] p-3 flex flex-col items-center gap-2">
+              <div className="w-full flex items-center justify-between gap-2">
+                <span className="text-[11px] font-mono text-[#9BA6B2]">Diagrama</span>
+                <button
+                  type="button"
+                  onClick={() => setChordZoomOpen(true)}
+                  className="inline-flex items-center gap-1 h-7 px-2 rounded-lg bg-[#141B24] border border-[#243040] hover:border-[#38BDF8] text-[11px] font-semibold text-[#38BDF8] cursor-pointer"
+                >
+                  <Maximize2 className="w-3 h-3" aria-hidden="true" />
+                  Ampliar
+                </button>
+              </div>
               <ChordDiagramMini
                 voicing={selectedChord}
                 size="md"
@@ -652,6 +666,28 @@ export const LabFretboardView: React.FC<LabFretboardViewProps> = ({ state, onUpd
           )}
         </div>
       </div>
+
+      <DiagramZoomModal
+        isOpen={chordZoomOpen}
+        onClose={() => setChordZoomOpen(false)}
+        title={`Acorde ${convertNotationRegion(selectedChord.symbol, region)} · ${selectedChord.label}`}
+        subtitle="Clique no diagrama para ouvir o acorde"
+        showChordLegend
+        renderContent={() => (
+          <div className="flex flex-col items-center gap-3">
+            <ChordDiagramMini
+              voicing={selectedChord}
+              fluid
+              showIntervals
+              className="w-full max-w-[260px]"
+              onPlay={() => playChordWithStringHighlight(false)}
+            />
+            {selectedChord.notes && (
+              <p className="text-xs text-[#9BA6B2] text-center">{selectedChord.notes}</p>
+            )}
+          </div>
+        )}
+      />
 
       {/* SECONDARY TOOL DRAWERS (Preserving Swap X-Ray, Morph, 24 Perms, Posture, BR/US, Repertório!) */}
       <div className="rounded-2xl bg-[#141B24] border border-[#243040] p-4 space-y-3">
@@ -700,7 +736,18 @@ export const LabFretboardView: React.FC<LabFretboardViewProps> = ({ state, onUpd
                 </button>
               ))}
             </div>
-            {SWAP_XRAY_DATA[selectedXrayId] && <SwapXRaySVG pairId={selectedXrayId} />}
+            {SWAP_XRAY_DATA[selectedXrayId] && (
+              <SwapXRaySVG
+                pairId={selectedXrayId}
+                gStyle={state.settings.gChordStyle ?? 'pincer'}
+                onChangeGStyle={(next) =>
+                  onUpdateState((prev) => ({
+                    ...prev,
+                    settings: { ...prev.settings, gChordStyle: next },
+                  }))
+                }
+              />
+            )}
           </div>
         )}
 

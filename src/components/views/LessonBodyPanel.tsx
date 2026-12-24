@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ExternalLink,
+  Maximize2,
   Play,
   Square,
   Star,
@@ -12,6 +13,7 @@ import {
 import {
   AchievementBadge,
   AudioCompareExample,
+  BpmEvaluation,
   DidacticSpeed,
   Lesson6Block,
   LessonRating,
@@ -23,13 +25,19 @@ import { getPatternById } from '../../data/patterns';
 import { getLessonQuickGuide } from '../../data/quickGuides';
 import { convertNotationRegion } from '../../data/musicTheory';
 import { audioEngine } from '../../engine/audioEngine';
-import { recordLessonOutcome } from '../../engine/progressEngine';
+import {
+  getBpmProgressKey,
+  recordBpmEvaluation,
+  recordLessonOutcome,
+} from '../../engine/progressEngine';
 import { ChordDiagramMini } from '../visuals/ChordDiagramMini';
 import { FingerpickTabSVG } from '../visuals/FingerpickTabSVG';
 import { PendulumSVG } from '../visuals/PendulumSVG';
 import { StaffSVG, StaffNoteItem } from '../visuals/StaffSVG';
 import { QuickGuideCard } from '../ui/QuickGuideCard';
 import { TactileStepper } from '../ui/TactileStepper';
+import { BpmProgressControls } from '../ui/BpmProgressControls';
+import { DiagramZoomModal } from '../modals/DiagramZoomModal';
 
 const BPM_PRESETS = [45, 55, 65, 75, 85, 95, 110, 120];
 
@@ -45,6 +53,8 @@ interface LessonBodyPanelProps {
   onNotifyBadge?: (badges: AchievementBadge[]) => void;
   showPhase5ExamShortcut?: boolean;
   insideSession?: boolean;
+  activeLadderStep?: number;
+  onSelectLadderStep?: (step: number) => void;
 }
 
 export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
@@ -59,6 +69,8 @@ export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
   onNotifyBadge,
   showPhase5ExamShortcut = false,
   insideSession = false,
+  activeLadderStep,
+  onSelectLadderStep,
 }) => {
   const [localSpeed, setLocalSpeed] = useState<DidacticSpeed>(state.settings.defaultSpeed);
   const speed = controlledSpeed ?? localSpeed;
@@ -67,18 +79,25 @@ export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
     else setLocalSpeed(sp);
   };
 
-  const [bpm, setBpm] = useState<number>(lesson.patternBpm);
+  const bpmKey = getBpmProgressKey(lesson.code);
+  const bpmEntry = state.bpmProgress?.[bpmKey];
+
+  const [bpm, setBpm] = useState<number>(bpmEntry?.proximoBpmSugerido ?? lesson.patternBpm);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [readyToEvaluateBpm, setReadyToEvaluateBpm] = useState(false);
+  const [bpmEvalMsg, setBpmEvalMsg] = useState<string | null>(null);
   const [activeBeat, setActiveBeat] = useState<number>(0);
   const [activeSubIdx, setActiveSubIdx] = useState<number>(0);
   const [activeChordIdx, setActiveChordIdx] = useState(0);
   const [quizChoice, setQuizChoice] = useState<string | null>(null);
   const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null);
+  const [chordZoomOpen, setChordZoomOpen] = useState(false);
   const rafRef = useRef<number | null>(null);
 
-  const stopPractice = () => {
+  const stopPractice = (markEvaluatable = false) => {
     audioEngine.stopMetronome();
     setIsPlaying(false);
+    if (markEvaluatable) setReadyToEvaluateBpm(true);
     if (rafRef.current) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
@@ -86,16 +105,19 @@ export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
   };
 
   useEffect(() => {
-    stopPractice();
-    setBpm(lesson.patternBpm);
+    stopPractice(false);
+    const savedTarget = state.bpmProgress?.[getBpmProgressKey(lesson.code)]?.proximoBpmSugerido;
+    setBpm(savedTarget ?? lesson.patternBpm);
     setActiveChordIdx(0);
     setQuizChoice(null);
     setFeedbackBanner(null);
-  }, [lesson.id, lesson.patternBpm]);
+    setBpmEvalMsg(null);
+    setReadyToEvaluateBpm(false);
+  }, [lesson.id, lesson.code, lesson.patternBpm]);
 
   useEffect(() => {
     return () => {
-      stopPractice();
+      stopPractice(false);
     };
   }, []);
 
@@ -125,9 +147,10 @@ export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
 
   const toggleMetronome = () => {
     if (isPlaying) {
-      stopPractice();
+      stopPractice(true);
       return;
     }
+    setReadyToEvaluateBpm(false);
     const chords = lesson.chordIds.map((id) => getChordById(id)).filter(Boolean);
     audioEngine.startMetronome({
       bpm,
@@ -215,8 +238,24 @@ export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
     }
   };
 
+  const handleBpmEvaluation = (evaluation: BpmEvaluation) => {
+    let msg = '';
+    let suggested = bpm;
+    onUpdateState((prev) => {
+      const res = recordBpmEvaluation(prev, bpmKey, bpm, evaluation, {
+        syncItemId: lesson.linkedItemId,
+      });
+      msg = res.messagePt;
+      suggested = res.entry.proximoBpmSugerido;
+      return res.state;
+    });
+    setBpm(suggested);
+    setBpmEvalMsg(msg);
+    setReadyToEvaluateBpm(false);
+  };
+
   const handleRateLesson = (rating: LessonRating) => {
-    stopPractice();
+    stopPractice(false);
     let msg = '';
     let nextBpm = bpm;
     let unlocked: AchievementBadge[] = [];
@@ -392,30 +431,72 @@ export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
         )}
 
         {lesson.chordIds.length > 0 && (
-          <div className="flex flex-wrap gap-3 pt-1">
-            {lesson.chordIds.map((cid, idx) => {
-              const c = getChordById(cid);
-              if (!c) return null;
-              const isAct = idx === activeChordIdx;
-              return (
-                <div
-                  key={cid}
-                  className={`rounded-xl border p-1.5 flex flex-col items-center ${
-                    isAct ? 'bg-[#FF8A00]/15 border-[#FF8A00]' : 'bg-[#141B24] border-[#243040]'
-                  }`}
-                >
-                  <ChordDiagramMini
-                    voicing={c}
-                    size="md"
-                    showIntervals
-                    onPlay={() => {
-                      setActiveChordIdx(idx);
-                      audioEngine.playChord(c, { durationSec: 1.8, velocity: 0.44 });
-                    }}
-                  />
+          <div className="space-y-2 pt-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-mono text-[#9BA6B2]">
+                Diagramas da aula (toque para ouvir)
+              </span>
+              <button
+                type="button"
+                onClick={() => setChordZoomOpen(true)}
+                className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg bg-[#141B24] border border-[#243040] hover:border-[#38BDF8] text-[11px] font-semibold text-[#38BDF8] cursor-pointer"
+              >
+                <Maximize2 className="w-3 h-3" aria-hidden="true" />
+                Ampliar
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              {lesson.chordIds.map((cid, idx) => {
+                const c = getChordById(cid);
+                if (!c) return null;
+                const isAct = idx === activeChordIdx;
+                return (
+                  <div
+                    key={cid}
+                    className={`rounded-xl border p-1.5 flex flex-col items-center ${
+                      isAct ? 'bg-[#FF8A00]/15 border-[#FF8A00]' : 'bg-[#141B24] border-[#243040]'
+                    }`}
+                  >
+                    <ChordDiagramMini
+                      voicing={c}
+                      size="md"
+                      showIntervals
+                      onPlay={() => {
+                        setActiveChordIdx(idx);
+                        audioEngine.playChord(c, { durationSec: 1.8, velocity: 0.44 });
+                      }}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+            <DiagramZoomModal
+              isOpen={chordZoomOpen}
+              onClose={() => setChordZoomOpen(false)}
+              title={`Acordes da Aula ${lesson.code} · ${lesson.title}`}
+              subtitle="Clique em qualquer acorde para ouvir"
+              showChordLegend
+              renderContent={() => (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 max-w-3xl mx-auto">
+                  {lesson.chordIds.map((cid) => {
+                    const c = getChordById(cid);
+                    if (!c) return null;
+                    return (
+                      <div key={cid} className="rounded-xl bg-[#10161F] border border-[#243040] p-3 flex flex-col items-center gap-1.5">
+                        <ChordDiagramMini
+                          voicing={c}
+                          fluid
+                          showIntervals
+                          className="w-full max-w-[200px]"
+                          onPlay={() => audioEngine.playChord(c, { durationSec: 1.8, velocity: 0.44 })}
+                        />
+                        <span className="text-xs text-[#9BA6B2]">{c.label}</span>
+                      </div>
+                    );
+                  })}
                 </div>
-              );
-            })}
+              )}
+            />
           </div>
         )}
 
@@ -544,19 +625,42 @@ export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
           onChange={setBpm}
         />
 
+        {(lesson.track !== 'T' || lesson.visualKind === 'strum' || Boolean(lesson.patternId)) && (
+          <BpmProgressControls
+            entry={bpmEntry}
+            currentBpm={bpm}
+            defaultTargetBpm={lesson.patternBpm}
+            onEvaluate={handleBpmEvaluation}
+            highlightReady={readyToEvaluateBpm}
+            lastMessage={bpmEvalMsg}
+          />
+        )}
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
-          {lesson.ladderSteps.map((stepText, idx) => (
-            <div
-              key={idx}
-              className={`rounded-lg border px-2.5 py-2 text-[11px] ${
-                (lessonProgress?.ladderStep ?? 1) >= idx + 1
-                  ? 'bg-[#34D399]/10 border-[#34D399]/35 text-[#F4F1EA]'
-                  : 'bg-[#10161F] border-[#243040] text-[#9BA6B2]'
-              }`}
-            >
-              {stepText}
-            </div>
-          ))}
+          {lesson.ladderSteps.map((stepText, idx) => {
+            const stepNum = idx + 1;
+            const currentDegrau = activeLadderStep ?? lessonProgress?.ladderStep ?? 1;
+            const isSelected = currentDegrau === stepNum;
+            const isUnlocked = currentDegrau >= stepNum;
+            return (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => onSelectLadderStep?.(stepNum)}
+                className={`rounded-lg border px-2.5 py-2 text-[11px] text-left transition-colors ${
+                  onSelectLadderStep ? 'cursor-pointer' : 'cursor-default'
+                } ${
+                  isSelected
+                    ? 'bg-[#FF8A00]/15 border-[#FF8A00] text-[#F4F1EA] font-semibold'
+                    : isUnlocked
+                      ? 'bg-[#34D399]/10 border-[#34D399]/35 text-[#F4F1EA]'
+                      : 'bg-[#10161F] border-[#243040] text-[#9BA6B2]'
+                }`}
+              >
+                {stepText}
+              </button>
+            );
+          })}
         </div>
       </div>
 

@@ -9,9 +9,18 @@ import {
   ShieldAlert,
   Volume2,
 } from 'lucide-react';
-import { RightHandPattern, SessionPlan, StorageState, SymptomTag } from '../../types/domain';
+import {
+  ActiveMissionSnapshot,
+  BpmEvaluation,
+  RightHandPattern,
+  SessionPlan,
+  StorageState,
+  SymptomTag,
+} from '../../types/domain';
 import {
   SYMPTOM_LABELS,
+  getBpmProgressKey,
+  recordBpmEvaluation,
   recordEarAttempt,
   recordPracticeFeedback,
   touchStreak,
@@ -19,6 +28,7 @@ import {
 import { getChordById, getChordBySymbol } from '../../data/chords';
 import { getPatternById } from '../../data/patterns';
 import { CURRICULUM_LESSONS } from '../../data/curriculum';
+import { INLINE_EAR_BANK, InlineEarQuestion } from '../../data/exams';
 import {
   getBlock2SrsQuickGuide,
   getBlock5VaultQuickGuide,
@@ -29,6 +39,7 @@ import { SwapXRaySVG } from '../visuals/SwapXRaySVG';
 import { PendulumSVG } from '../visuals/PendulumSVG';
 import { ChordDiagramMini } from '../visuals/ChordDiagramMini';
 import { TactileStepper } from '../ui/TactileStepper';
+import { BpmProgressControls } from '../ui/BpmProgressControls';
 import { QuickGuideCard } from '../ui/QuickGuideCard';
 import { WarmupTwoParts } from './WarmupTwoParts';
 import { LessonBodyPanel } from './LessonBodyPanel';
@@ -36,6 +47,9 @@ import { LessonBodyPanel } from './LessonBodyPanel';
 interface SessionRunnerViewProps {
   plan: SessionPlan;
   state: StorageState;
+  initialSnapshot?: ActiveMissionSnapshot | null;
+  onSaveSnapshot?: (snapshot: ActiveMissionSnapshot) => void;
+  onMissionComplete?: () => void;
   onUpdateState: (updater: (prev: StorageState) => StorageState) => void;
   onClose: () => void;
   onJumpToEar: () => void;
@@ -43,30 +57,8 @@ interface SessionRunnerViewProps {
   onOpenLesson?: (lessonId: string) => void;
 }
 
-interface InlineEarQuestion {
-  id: string;
-  prompt: string;
-  chordId: string;
-  compareChordId: string;
-  answer: string;
-  category: 'triads' | 'tetrads';
-  options: Array<{ id: string; label: string }>;
-}
-
-const INLINE_EAR_BANK: InlineEarQuestion[] = [
-  { id: 'eb1', prompt: 'Acorde Maior ou Menor? (Em / E)', chordId: 'Em', compareChordId: 'E', answer: 'm', category: 'triads', options: [{ id: 'M', label: 'Maior (E)' }, { id: 'm', label: 'Menor (Em)' }] },
-  { id: 'eb2', prompt: 'Acorde Maior ou Menor? (A / Am)', chordId: 'A', compareChordId: 'Am', answer: 'M', category: 'triads', options: [{ id: 'M', label: 'Maior (A)' }, { id: 'm', label: 'Menor (Am)' }] },
-  { id: 'eb3', prompt: 'Acorde Maior ou Menor? (Dm / D)', chordId: 'Dm', compareChordId: 'D', answer: 'm', category: 'triads', options: [{ id: 'M', label: 'Maior (D)' }, { id: 'm', label: 'Menor (Dm)' }] },
-  { id: 'eb4', prompt: '7ª Maior ou Dominante? (G7M / G7)', chordId: 'G7M', compareChordId: 'G7', answer: '7', category: 'tetrads', options: [{ id: '7M', label: '7ª Maior (G7M)' }, { id: '7', label: 'Dominante (G7)' }] },
-  { id: 'eb5', prompt: '7ª Maior ou Dominante? (C7M / C7)', chordId: 'C7M', compareChordId: 'C7', answer: '7M', category: 'tetrads', options: [{ id: '7M', label: '7ª Maior (C7M)' }, { id: '7', label: 'Dominante (C7)' }] },
-  { id: 'eb6', prompt: '7ª Maior ou Dominante? (D7M / D7)', chordId: 'D7', compareChordId: 'D7M', answer: '7', category: 'tetrads', options: [{ id: '7M', label: '7ª Maior (D7M)' }, { id: '7', label: 'Dominante (D7)' }] },
-  { id: 'eb7', prompt: 'Estável ou Diminuto? (Ddim / D)', chordId: 'Ddim', compareChordId: 'D', answer: 'dim', category: 'triads', options: [{ id: 'M', label: 'Maior (D)' }, { id: 'dim', label: 'Diminuto (Ddim)' }] },
-  { id: 'eb8', prompt: 'Menor c/ 7ª ou Meio-Diminuto? (Fm7b5 / Fm7)', chordId: 'Fm7b5', compareChordId: 'Fm7', answer: 'm7b5', category: 'tetrads', options: [{ id: 'm7', label: 'Menor 7 (Fm7)' }, { id: 'm7b5', label: 'Meio-Diminuto (Fm7b5)' }] },
-  { id: 'eb9', prompt: 'Maior ou Menor em Pestana? (Bm / B)', chordId: 'Bm', compareChordId: 'B', answer: 'm', category: 'triads', options: [{ id: 'M', label: 'Maior (B)' }, { id: 'm', label: 'Menor (Bm)' }] },
-  { id: 'eb10', prompt: 'Maior ou Menor? (F#m / F)', chordId: 'Fsharp_m', compareChordId: 'F', answer: 'm', category: 'triads', options: [{ id: 'M', label: 'Maior (F)' }, { id: 'm', label: 'Menor (F#m)' }] },
-  { id: 'eb11', prompt: 'Maior ou Aumentado? (Caug / C)', chordId: 'Caug', compareChordId: 'C', answer: 'aug', category: 'triads', options: [{ id: 'M', label: 'Maior (C)' }, { id: 'aug', label: 'Aumentado (Caug)' }] },
-  { id: 'eb12', prompt: 'Sus4 ou Maior? (A7sus4 / A7)', chordId: 'A7sus4', compareChordId: 'A7', answer: 'sus4', category: 'tetrads', options: [{ id: '7', label: 'Dominante (A7)' }, { id: 'sus4', label: 'Suspenso (A7sus4)' }] },
-];
+export { INLINE_EAR_BANK };
+export type { InlineEarQuestion };
 
 function drawVariedEarQuestions(excludeIds: string[] = []): InlineEarQuestion[] {
   const pool = INLINE_EAR_BANK.filter((q) => !excludeIds.includes(q.id));
@@ -132,31 +124,49 @@ function formatClock(sec: number): string {
 export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
   plan,
   state,
+  initialSnapshot,
+  onSaveSnapshot,
+  onMissionComplete,
   onUpdateState,
   onClose,
   onJumpToEar,
   onJumpToExplore,
   onOpenLesson,
 }) => {
-  const [blockIdx, setBlockIdx] = useState(0);
-  const [remainingSec, setRemainingSec] = useState(plan.blocks[0]?.durationSec ?? 60);
+  const initialBlockIdx = Math.max(
+    0,
+    Math.min(plan.blocks.length - 1, initialSnapshot?.blocoAtual ?? 0)
+  );
+  const [blockIdx, setBlockIdx] = useState(initialBlockIdx);
+  const [degrauAtual, setDegrauAtual] = useState<number>(initialSnapshot?.degrauAtual ?? 1);
+  const [completedBlockIndices, setCompletedBlockIndices] = useState<number[]>(
+    initialSnapshot?.itensConcluidos ?? []
+  );
+  const [remainingSec, setRemainingSec] = useState(
+    initialSnapshot?.tempoRestante ?? plan.blocks[initialBlockIdx]?.durationSec ?? 60
+  );
   const [timerRunning, setTimerRunning] = useState(false);
-  const [fatigueDiverted, setFatigueDiverted] = useState(false);
+  const [fatigueDiverted, setFatigueDiverted] = useState(
+    initialSnapshot?.fatigueDiverted ?? false
+  );
   const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null);
   const [metroPlaying, setMetroPlaying] = useState(false);
+  const [readyToEvaluateBpm, setReadyToEvaluateBpm] = useState(false);
+  const [bpmEvalMsg, setBpmEvalMsg] = useState<string | null>(null);
   const [bpm, setBpm] = useState(64);
   const [activeBarIdx, setActiveBarIdx] = useState(0);
   const [activeBeatInBar, setActiveBeatInBar] = useState(0);
   const [srsManualIdx, setSrsManualIdx] = useState<0 | 1>(0);
   const [vaultStrokeMode, setVaultStrokeMode] = useState<'down1' | 'down4'>('down1');
   const [sessionDone, setSessionDone] = useState(false);
-  const [cleanCount, setCleanCount] = useState(0);
-  const [failCount, setFailCount] = useState(0);
+  const [cleanCount, setCleanCount] = useState(initialSnapshot?.cleanCount ?? 0);
+  const [failCount, setFailCount] = useState(initialSnapshot?.failCount ?? 0);
 
   const [earQuestions, setEarQuestions] = useState<InlineEarQuestion[]>(() => drawVariedEarQuestions());
   const [earStep, setEarStep] = useState(0);
   const [earCorrect, setEarCorrect] = useState(0);
   const [earMsg, setEarMsg] = useState<string | null>(null);
+  const [earPlayed, setEarPlayed] = useState(false);
 
   const rafRef = useRef<number | null>(null);
 
@@ -170,6 +180,11 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
     ? getChordById(block.chordPair[1]) ?? getChordBySymbol(block.chordPair[1])
     : undefined;
 
+  const blockBpmKey = getBpmProgressKey(
+    block.itemId ?? (block.kind === 'srs' ? 'srs_em_d' : block.kind === 'vault' || block.kind === 'focus' ? 'pair_c_g' : block.lessonId ?? block.id)
+  );
+  const blockBpmEntry = state.bpmProgress?.[blockBpmKey];
+
   const blockLesson = useMemo(() => {
     if (block.kind !== 'lesson') return undefined;
     return (
@@ -178,9 +193,28 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
     );
   }, [block.kind, block.lessonId]);
 
-  const stopSyncedMetro = () => {
+  const buildSnapshot = (): ActiveMissionSnapshot => ({
+    plan,
+    blocoAtual: blockIdx,
+    degrauAtual,
+    tempoRestante: remainingSec,
+    itensConcluidos: completedBlockIndices,
+    cleanCount,
+    failCount,
+    fatigueDiverted,
+    savedDate: getLocalDateString(),
+    savedAt: new Date().toISOString(),
+  });
+
+  useEffect(() => {
+    if (sessionDone) return;
+    onSaveSnapshot?.(buildSnapshot());
+  }, [blockIdx, degrauAtual, remainingSec, completedBlockIndices, cleanCount, failCount, fatigueDiverted, sessionDone]);
+
+  const stopSyncedMetro = (markEvaluatable = false) => {
     audioEngine.stopMetronome();
     setMetroPlaying(false);
+    if (markEvaluatable) setReadyToEvaluateBpm(true);
     setActiveBarIdx(0);
     setActiveBeatInBar(0);
     if (rafRef.current) {
@@ -190,12 +224,15 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
   };
 
   useEffect(() => {
+    const savedSuggested = state.bpmProgress?.[blockBpmKey]?.proximoBpmSugerido;
     if (block.kind === 'vault' || block.kind === 'focus') {
-      setBpm(focusItem?.currentBpm ?? 64);
+      setBpm(savedSuggested ?? focusItem?.currentBpm ?? 64);
     } else {
-      setBpm(focusItem?.currentBpm ?? pattern?.defaultBpm ?? 68);
+      setBpm(savedSuggested ?? focusItem?.currentBpm ?? pattern?.defaultBpm ?? 68);
     }
-  }, [blockIdx, block.kind, focusItem?.currentBpm, pattern?.defaultBpm]);
+    setReadyToEvaluateBpm(false);
+    setBpmEvalMsg(null);
+  }, [blockIdx, block.kind, blockBpmKey, focusItem?.currentBpm, pattern?.defaultBpm]);
 
   useEffect(() => {
     if (!timerRunning || sessionDone) return;
@@ -207,11 +244,12 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
 
   useEffect(() => {
     return () => {
-      stopSyncedMetro();
+      stopSyncedMetro(false);
     };
   }, []);
 
   const startAlternatingMetro = (pat: RightHandPattern | null) => {
+    setReadyToEvaluateBpm(false);
     const chords = [chordA, chordB].filter((c): c is NonNullable<typeof c> => Boolean(c));
     audioEngine.startMetronome({
       bpm,
@@ -243,7 +281,7 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
 
   const toggleSrsMetro = () => {
     if (metroPlaying) {
-      stopSyncedMetro();
+      stopSyncedMetro(true);
       return;
     }
     startAlternatingMetro(pattern ?? null);
@@ -251,10 +289,26 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
 
   const toggleVaultMetro = () => {
     if (metroPlaying) {
-      stopSyncedMetro();
+      stopSyncedMetro(true);
       return;
     }
     startAlternatingMetro(vaultStrokeMode === 'down1' ? VAULT_DOWN1_PATTERN : VAULT_DOWN4_PATTERN);
+  };
+
+  const handleBlockBpmEval = (evaluation: BpmEvaluation) => {
+    let msg = '';
+    let suggested = bpm;
+    onUpdateState((prev) => {
+      const res = recordBpmEvaluation(prev, blockBpmKey, bpm, evaluation, {
+        syncItemId: block.itemId,
+      });
+      msg = res.messagePt;
+      suggested = res.entry.proximoBpmSugerido;
+      return res.state;
+    });
+    setBpm(suggested);
+    setBpmEvalMsg(msg);
+    setReadyToEvaluateBpm(false);
   };
 
   useEffect(() => {
@@ -269,11 +323,15 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
     }
   }, [bpm, metroPlaying, vaultStrokeMode, block.kind]);
 
-  const handleGoBlock = (idx: number) => {
+  const handleGoBlock = (idx: number, markCurrentCompleted = false) => {
     const safeIdx = Math.max(0, Math.min(plan.blocks.length - 1, idx));
-    stopSyncedMetro();
+    stopSyncedMetro(false);
     setTimerRunning(false);
+    if (markCurrentCompleted) {
+      setCompletedBlockIndices((prev) => (prev.includes(blockIdx) ? prev : [...prev, blockIdx]));
+    }
     setBlockIdx(safeIdx);
+    setDegrauAtual(1);
     setRemainingSec(plan.blocks[safeIdx]?.durationSec ?? 60);
     setFeedbackBanner(null);
     setSrsManualIdx(0);
@@ -305,9 +363,10 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
 
   const handleNext = () => {
     if (blockIdx + 1 >= plan.blocks.length) {
-      stopSyncedMetro();
+      stopSyncedMetro(false);
       setTimerRunning(false);
       setSessionDone(true);
+      onMissionComplete?.();
       onUpdateState((prev) => {
         const xpBonus = 60;
         const next: StorageState = {
@@ -332,7 +391,7 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
       });
       return;
     }
-    handleGoBlock(blockIdx + 1);
+    handleGoBlock(blockIdx + 1, true);
   };
 
   if (sessionDone) {
@@ -634,6 +693,15 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
                     </button>
                   )}
                 </div>
+
+                <BpmProgressControls
+                  entry={blockBpmEntry}
+                  currentBpm={bpm}
+                  defaultTargetBpm={pattern.defaultBpm}
+                  onEvaluate={handleBlockBpmEval}
+                  highlightReady={readyToEvaluateBpm}
+                  lastMessage={bpmEvalMsg}
+                />
               </>
             )}
 
@@ -649,13 +717,21 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
               state={state}
               onUpdateState={onUpdateState}
               insideSession
-              onOpenInTrack={(lid) => onOpenLesson?.(lid)}
-              onNavigateToExams={onJumpToEar}
+              activeLadderStep={degrauAtual}
+              onSelectLadderStep={setDegrauAtual}
+              onOpenInTrack={(lid) => {
+                onSaveSnapshot?.(buildSnapshot());
+                onOpenLesson?.(lid);
+              }}
+              onNavigateToExams={() => {
+                onSaveSnapshot?.(buildSnapshot());
+                onJumpToEar();
+              }}
             />
           </div>
         )}
 
-        {/* BLOCO 4: Ouvido Rápido (Varied 4-question inline bank) */}
+        {/* BLOCO 4: Ouvido Rápido (Varied 4-question inline bank + Full Audio Buttons) */}
         {block.kind === 'ear' && (
           <div className="rounded-xl bg-[#10161F] border border-[#38BDF8]/35 p-4 space-y-3" data-testid="block4-ear">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -670,6 +746,7 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
                     setEarStep(0);
                     setEarCorrect(0);
                     setEarMsg(null);
+                    setEarPlayed(false);
                   }}
                   className="inline-flex items-center gap-1 text-[11px] text-[#38BDF8] hover:underline cursor-pointer"
                 >
@@ -678,7 +755,10 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={onJumpToEar}
+                  onClick={() => {
+                    onSaveSnapshot?.(buildSnapshot());
+                    onJumpToEar();
+                  }}
                   className="text-[11px] text-[#9BA6B2] hover:text-[#38BDF8] underline cursor-pointer"
                 >
                   Abrir Ouvido & Provas completo
@@ -697,6 +777,7 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
                     setEarStep(0);
                     setEarCorrect(0);
                     setEarMsg(null);
+                    setEarPlayed(false);
                   }}
                   className="h-9 px-3 rounded-lg bg-[#1B2431] border border-[#243040] text-xs font-semibold text-[#F4F1EA] cursor-pointer"
                 >
@@ -706,32 +787,73 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
             ) : (() => {
               const q = earQuestions[earStep];
               const qChord = getChordById(q.chordId);
-              const cmpChord = getChordById(q.compareChordId);
+              const optAChord = getChordById(q.optionAChordId) ?? getChordById(q.compareChordId);
+              const optBChord = getChordById(q.optionBChordId) ?? qChord;
               return (
-                <div className="space-y-2.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold text-[#F4F1EA]">{q.prompt}</span>
+                <div className="space-y-3" data-testid="block4-ear-question">
+                  <div className="text-sm font-semibold text-[#F4F1EA]">{q.prompt}</div>
+
+                  {/* Audio Action Bar BEFORE the answer choices */}
+                  <div className="flex flex-wrap items-center gap-2" data-testid="block4-audio-controls">
                     {qChord && (
                       <button
                         type="button"
-                        onClick={() => audioEngine.playChord(qChord, { durationSec: 1.8, velocity: 0.46 })}
-                        className="h-9 px-3 rounded-lg bg-[#FF8A00] text-[#0B0F14] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        onClick={() => {
+                          setEarPlayed(true);
+                          audioEngine.playChord(qChord, { durationSec: 1.8, velocity: 0.48 });
+                        }}
+                        className="h-9 px-3.5 rounded-lg bg-[#FF8A00] text-[#0B0F14] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        Ouvir som
+                        Ouvir
                       </button>
                     )}
-                    {qChord && cmpChord && (
+                    {qChord && (
                       <button
                         type="button"
-                        onClick={() => audioEngine.playChordSequence([qChord, cmpChord], 0.9)}
-                        className="h-9 px-3 rounded-lg bg-[#141B24] border border-[#243040] text-xs font-semibold text-[#F4F1EA] hover:border-[#38BDF8] cursor-pointer"
+                        onClick={() => {
+                          setEarPlayed(true);
+                          audioEngine.playChord(qChord, { durationSec: 1.8, velocity: 0.48 });
+                        }}
+                        className={`h-9 px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                          earPlayed
+                            ? 'bg-[#FF8A00]/15 border-[#FF8A00]/55 text-[#FDBA74]'
+                            : 'bg-[#141B24] border-[#243040] text-[#9BA6B2] hover:border-[#FF8A00] hover:text-[#F4F1EA]'
+                        }`}
                       >
-                        Comparar A vs. B
+                        <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                        Ouvir de novo
                       </button>
                     )}
+                    {optAChord && optBChord && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => audioEngine.playChord(optAChord, { durationSec: 1.6, velocity: 0.44 })}
+                          className="h-9 px-3 rounded-lg bg-[#141B24] border border-[#243040] text-xs font-semibold text-[#38BDF8] hover:border-[#38BDF8] cursor-pointer"
+                        >
+                          Ouvir A
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => audioEngine.playChord(optBChord, { durationSec: 1.6, velocity: 0.44 })}
+                          className="h-9 px-3 rounded-lg bg-[#141B24] border border-[#243040] text-xs font-semibold text-[#C084FC] hover:border-[#C084FC] cursor-pointer"
+                        >
+                          Ouvir B
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => audioEngine.playChordSequence([optAChord, optBChord], 0.95)}
+                          className="h-9 px-3 rounded-lg bg-[#141B24] border border-[#243040] text-xs font-semibold text-[#F4F1EA] hover:border-[#38BDF8] cursor-pointer"
+                        >
+                          Comparar A → B
+                        </button>
+                      </>
+                    )}
                   </div>
-                  <div className="flex flex-wrap gap-2">
+
+                  {/* Answer Choice Buttons */}
+                  <div className="flex flex-wrap gap-2 pt-0.5">
                     {q.options.map((opt) => (
                       <button
                         key={opt.id}
@@ -746,6 +868,7 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
                           window.setTimeout(() => {
                             setEarStep((s) => s + 1);
                             setEarMsg(null);
+                            setEarPlayed(false);
                           }, 650);
                         }}
                         className="h-10 px-4 rounded-lg bg-[#141B24] border border-[#243040] hover:border-[#38BDF8] text-xs font-bold text-[#F4F1EA] cursor-pointer"
@@ -765,7 +888,17 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
         {(block.kind === 'vault' || block.kind === 'focus') && (
           <div className="space-y-3" data-testid="block5-vault">
             {block.itemId ? (
-              <SwapXRaySVG pairId={block.itemId} activeHighlight={vaultHighlight} />
+              <SwapXRaySVG
+                pairId={block.itemId}
+                activeHighlight={vaultHighlight}
+                gStyle={state.settings.gChordStyle ?? 'pincer'}
+                onChangeGStyle={(next) =>
+                  onUpdateState((prev) => ({
+                    ...prev,
+                    settings: { ...prev.settings, gChordStyle: next },
+                  }))
+                }
+              />
             ) : (
               <div className="rounded-xl bg-[#10161F] border border-[#243040] p-4 text-xs text-[#9BA6B2]">
                 Cofre zerado — selecione “Travando” em qualquer aula da Trilha ou use o par C ↔ G abaixo para aquecer.
@@ -819,6 +952,28 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
                 </div>
               </div>
 
+              {/* Ladder degrau selector */}
+              <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                {[
+                  { step: 1, label: 'Degrau 1 · Sem tempo (limpeza)' },
+                  { step: 2, label: 'Degrau 2 · Pulso 1 descida' },
+                  { step: 3, label: 'Degrau 3 · Troca contínua' },
+                ].map((d) => (
+                  <button
+                    key={d.step}
+                    type="button"
+                    onClick={() => setDegrauAtual(d.step)}
+                    className={`rounded-lg border px-2.5 py-1.5 font-semibold text-left cursor-pointer ${
+                      degrauAtual === d.step
+                        ? 'bg-[#FF8A00]/15 border-[#FF8A00] text-[#F4F1EA]'
+                        : 'bg-[#141B24] border-[#243040] text-[#9BA6B2]'
+                    }`}
+                  >
+                    {d.label}
+                  </button>
+                ))}
+              </div>
+
               <TactileStepper
                 label="BPM da Troca"
                 value={bpm}
@@ -854,16 +1009,30 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
                   </button>
                 )}
               </div>
+
+              <BpmProgressControls
+                entry={blockBpmEntry}
+                currentBpm={bpm}
+                defaultTargetBpm={focusItem?.currentBpm ?? 64}
+                onEvaluate={handleBlockBpmEval}
+                highlightReady={readyToEvaluateBpm}
+                lastMessage={bpmEvalMsg}
+              />
             </div>
 
-            <QuickGuideCard guide={getBlock5VaultQuickGuide(chordA, chordB, focusItem?.label)} />
+            <QuickGuideCard
+              guide={getBlock5VaultQuickGuide(chordA, chordB, focusItem?.label, vaultStrokeMode)}
+            />
           </div>
         )}
 
         {block.kind === 'theory' && (
           <button
             type="button"
-            onClick={onJumpToExplore}
+            onClick={() => {
+              onSaveSnapshot?.(buildSnapshot());
+              onJumpToExplore();
+            }}
             className="h-10 px-4 rounded-lg border border-[#243040] text-xs text-[#38BDF8] hover:border-[#38BDF8] cursor-pointer"
           >
             Abrir Lab & Braço Interativo

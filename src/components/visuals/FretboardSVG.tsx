@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Maximize2 } from 'lucide-react';
 import { IntervalRole } from '../../types/domain';
 import { OPEN_STRING_SHORT, ROLE_COLORS, fretToMidi, pitchClassToNoteName } from '../../data/musicTheory';
+import { DiagramZoomModal } from '../modals/DiagramZoomModal';
 
 export interface FretHighlight {
   stringIndex: number; // 0 (s6) .. 5 (s1)
@@ -22,6 +23,7 @@ interface FretboardSVGProps {
   showLegend?: boolean;
   maxFret?: number;
   highlightGBBoundary?: boolean;
+  hideZoomButton?: boolean;
 }
 
 export const FretboardSVG: React.FC<FretboardSVGProps> = ({
@@ -34,11 +36,13 @@ export const FretboardSVG: React.FC<FretboardSVGProps> = ({
   showLegend = true,
   maxFret = 12,
   highlightGBBoundary = false,
+  hideZoomButton = false,
 }) => {
   const [isNarrow, setIsNarrow] = useState(
     typeof window !== 'undefined' ? window.innerWidth < 640 : false
   );
   const [windowStart, setWindowStart] = useState(initialStartFret);
+  const [zoomOpen, setZoomOpen] = useState(false);
 
   useEffect(() => {
     const onResize = () => setIsNarrow(window.innerWidth < 640);
@@ -50,7 +54,7 @@ export const FretboardSVG: React.FC<FretboardSVGProps> = ({
     setWindowStart(initialStartFret);
   }, [initialStartFret]);
 
-  const visibleCount = isNarrow ? 6 : maxFret + 1;
+  const visibleCount = !hideZoomButton && isNarrow ? 6 : maxFret + 1;
   const maxStart = Math.max(0, maxFret + 1 - visibleCount);
   const safeStart = Math.min(Math.max(0, windowStart), maxStart);
   const frets = Array.from({ length: visibleCount }, (_, i) => safeStart + i);
@@ -58,10 +62,10 @@ export const FretboardSVG: React.FC<FretboardSVGProps> = ({
   // Display top = string 1 (e4, index 5), bottom = string 6 (E2, index 0) — standard guitar diagram orientation
   const stringOrder = [5, 4, 3, 2, 1, 0];
 
-  const colW = isNarrow ? 54 : 68;
+  const colW = isNarrow && !hideZoomButton ? 54 : 68;
   const leftPad = 36;
   const topPad = 24;
-  const rowH = isNarrow ? 42 : 34; // >= 40px touch target on mobile!
+  const rowH = isNarrow && !hideZoomButton ? 42 : 34; // >= 40px touch target on mobile!
   const svgW = leftPad + frets.length * colW + 16;
   const svgH = topPad + 6 * rowH + 28;
 
@@ -73,32 +77,50 @@ export const FretboardSVG: React.FC<FretboardSVGProps> = ({
 
   return (
     <div className="w-full">
-      {/* Sliding window controls on portrait mobile */}
-      {isNarrow && maxStart > 0 && (
-        <div className="flex items-center justify-between mb-2">
-          <button
-            type="button"
-            disabled={safeStart === 0}
-            onClick={() => setWindowStart((s) => Math.max(0, s - 2))}
-            className="inline-flex items-center gap-1 h-10 px-3 rounded-lg bg-[#141B24] border border-[#243040] text-xs font-medium disabled:opacity-40 cursor-pointer"
-          >
-            <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-            Voltar
-          </button>
-          <span className="text-xs text-[#9BA6B2] tabular-nums font-mono">
-            Casas {safeStart}–{safeStart + visibleCount - 1}
+      {/* Sliding window + Ampliar controls */}
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+        {isNarrow && maxStart > 0 && !hideZoomButton ? (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={safeStart === 0}
+              onClick={() => setWindowStart((s) => Math.max(0, s - 2))}
+              className="inline-flex items-center gap-1 h-9 px-2.5 rounded-lg bg-[#141B24] border border-[#243040] text-xs font-medium disabled:opacity-40 cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+              Voltar
+            </button>
+            <span className="text-xs text-[#9BA6B2] tabular-nums font-mono">
+              Casas {safeStart}–{safeStart + visibleCount - 1}
+            </span>
+            <button
+              type="button"
+              disabled={safeStart >= maxStart}
+              onClick={() => setWindowStart((s) => Math.min(maxStart, s + 2))}
+              className="inline-flex items-center gap-1 h-9 px-2.5 rounded-lg bg-[#141B24] border border-[#243040] text-xs font-medium disabled:opacity-40 cursor-pointer"
+            >
+              Avançar
+              <ChevronRight className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+        ) : (
+          <span className="text-[11px] font-mono text-[#9BA6B2]">
+            Braço (casas 0–{maxFret})
           </span>
+        )}
+
+        {!hideZoomButton && (
           <button
             type="button"
-            disabled={safeStart >= maxStart}
-            onClick={() => setWindowStart((s) => Math.min(maxStart, s + 2))}
-            className="inline-flex items-center gap-1 h-10 px-3 rounded-lg bg-[#141B24] border border-[#243040] text-xs font-medium disabled:opacity-40 cursor-pointer"
+            onClick={() => setZoomOpen(true)}
+            data-testid="fretboard-ampliar"
+            className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-[#10161F] border border-[#243040] hover:border-[#38BDF8] text-[11px] font-semibold text-[#38BDF8] cursor-pointer"
           >
-            Avançar
-            <ChevronRight className="w-4 h-4" aria-hidden="true" />
+            <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+            Ampliar braço
           </button>
-        </div>
-      )}
+        )}
+      </div>
 
       <div className="w-full rounded-xl bg-[#10161F] border border-[#243040] overflow-hidden p-2">
         <svg
@@ -326,6 +348,29 @@ export const FretboardSVG: React.FC<FretboardSVGProps> = ({
             </span>
           )}
         </div>
+      )}
+
+      {!hideZoomButton && (
+        <DiagramZoomModal
+          isOpen={zoomOpen}
+          onClose={() => setZoomOpen(false)}
+          title="Braço do Violão Ampliado (Casas 0–12)"
+          subtitle="Clique em qualquer casa para ouvir a corda de nylon"
+          renderContent={() => (
+            <FretboardSVG
+              highlights={highlights}
+              onFretClick={onFretClick}
+              showNoteNames={showNoteNames}
+              naturalOnly={naturalOnly}
+              preferFlats={preferFlats}
+              initialStartFret={0}
+              showLegend={showLegend}
+              maxFret={maxFret}
+              highlightGBBoundary={highlightGBBoundary}
+              hideZoomButton
+            />
+          )}
+        />
       )}
     </div>
   );

@@ -1,8 +1,11 @@
-import { SongEntry, StorageState } from '../types/domain';
+import { ActiveMissionSnapshot, BpmProgressEntry, SongEntry, StorageState } from '../types/domain';
 import { createInitialState } from './progressEngine';
 
 export const STORAGE_KEY = 'violao_lab_inteligente_state_v1';
 export const CURRENT_SCHEMA_VERSION = 2;
+export const DEVICE_ZOOM_STORAGE_KEY = 'violao_lab_device_zoom_pct';
+export const ACTIVE_MISSION_DRAFT_KEY = 'violao_lab_active_mission_v1';
+export const ZOOM_PRESETS = [85, 100, 115, 130, 150] as const;
 
 /** Clean adapter interface so cloud sync (Supabase/Firebase) can plug in during V2. */
 export interface StorageAdapter {
@@ -190,6 +193,38 @@ export function validateAndMigrateState(raw: unknown): {
       oneMinChangeRecords: isObject(raw.oneMinChangeRecords)
         ? (raw.oneMinChangeRecords as Record<string, number>)
         : {},
+      bpmProgress: (() => {
+        if (!isObject(raw.bpmProgress)) return {};
+        const out: Record<string, BpmProgressEntry> = {};
+        for (const [k, v] of Object.entries(raw.bpmProgress)) {
+          if (!isObject(v)) continue;
+          const ultimoBpm = typeof v.ultimoBpm === 'number' && Number.isFinite(v.ultimoBpm) ? Math.max(40, Math.min(180, Math.round(v.ultimoBpm))) : 60;
+          const proximoBpmSugerido =
+            typeof v.proximoBpmSugerido === 'number' && Number.isFinite(v.proximoBpmSugerido)
+              ? Math.max(40, Math.min(180, Math.round(v.proximoBpmSugerido)))
+              : ultimoBpm;
+          const melhorBpmLimpo =
+            typeof v.melhorBpmLimpo === 'number' && Number.isFinite(v.melhorBpmLimpo)
+              ? Math.max(40, Math.min(180, Math.round(v.melhorBpmLimpo)))
+              : null;
+          const ultimaAvaliacao =
+            v.ultimaAvaliacao === 'limpo' || v.ultimaAvaliacao === 'quase' || v.ultimaAvaliacao === 'travou'
+              ? v.ultimaAvaliacao
+              : 'quase';
+          const tentativas =
+            typeof v.tentativas === 'number' && Number.isFinite(v.tentativas) && v.tentativas >= 0
+              ? Math.round(v.tentativas)
+              : 1;
+          out[k] = {
+            ultimoBpm,
+            melhorBpmLimpo,
+            ultimaAvaliacao,
+            tentativas,
+            proximoBpmSugerido,
+          };
+        }
+        return out;
+      })(),
       stretchLadderFret: safeStretch,
       stretchCleanStreak: safeStretchStreak,
       stretchPattern: safeStretchPattern,
@@ -226,7 +261,16 @@ export function validateAndMigrateState(raw: unknown): {
         typeof raw.labChallengeAttempts === 'number' ? raw.labChallengeAttempts : 0,
       history: Array.isArray(raw.history) ? (raw.history as StorageState['history']) : [],
       settings: isObject(raw.settings)
-        ? { ...defaults.settings, ...(raw.settings as Partial<StorageState['settings']>) }
+        ? {
+            ...defaults.settings,
+            ...(raw.settings as Partial<StorageState['settings']>),
+            gChordStyle:
+              raw.settings.gChordStyle === 'pincer' ||
+              raw.settings.gChordStyle === 'classic' ||
+              raw.settings.gChordStyle === 'four_fingers'
+                ? raw.settings.gChordStyle
+                : defaults.settings.gChordStyle,
+          }
         : defaults.settings,
     },
   };
@@ -307,4 +351,85 @@ export function mergeSongCatalog(defaultSongs: SongEntry[], customSongs: SongEnt
   for (const s of defaultSongs) map.set(s.id, s);
   for (const s of customSongs) map.set(s.id, s);
   return [...map.values()];
+}
+
+export function clampDeviceZoomPct(pct: number): number {
+  if (!Number.isFinite(pct)) return 100;
+  return Math.max(85, Math.min(150, Math.round(pct / 5) * 5));
+}
+
+/** Device-only UI zoom (never synced to Supabase so mobile zoom never alters PC). */
+export function loadDeviceZoomPct(): number {
+  try {
+    const raw = window.localStorage.getItem(DEVICE_ZOOM_STORAGE_KEY);
+    if (!raw) return 100;
+    return clampDeviceZoomPct(Number(raw));
+  } catch {
+    return 100;
+  }
+}
+
+export function saveDeviceZoomPct(pct: number): number {
+  const clamped = clampDeviceZoomPct(pct);
+  try {
+    window.localStorage.setItem(DEVICE_ZOOM_STORAGE_KEY, String(clamped));
+  } catch {
+    // ignore storage errors
+  }
+  return clamped;
+}
+
+export function loadActiveMissionDraft(): ActiveMissionSnapshot | null {
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_MISSION_DRAFT_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isObject(parsed) || !isObject(parsed.plan) || !Array.isArray(parsed.plan.blocks)) {
+      return null;
+    }
+    const blocoAtual =
+      typeof parsed.blocoAtual === 'number' && Number.isFinite(parsed.blocoAtual)
+        ? Math.max(0, Math.min(parsed.plan.blocks.length - 1, Math.floor(parsed.blocoAtual)))
+        : 0;
+    const degrauAtual =
+      typeof parsed.degrauAtual === 'number' && Number.isFinite(parsed.degrauAtual)
+        ? Math.max(1, Math.min(4, Math.round(parsed.degrauAtual)))
+        : 1;
+    const tempoRestante =
+      typeof parsed.tempoRestante === 'number' && Number.isFinite(parsed.tempoRestante)
+        ? Math.max(0, Math.round(parsed.tempoRestante))
+        : 60;
+    return {
+      plan: parsed.plan as unknown as ActiveMissionSnapshot['plan'],
+      blocoAtual,
+      degrauAtual,
+      tempoRestante,
+      itensConcluidos: Array.isArray(parsed.itensConcluidos)
+        ? parsed.itensConcluidos.filter((x): x is number => typeof x === 'number')
+        : [],
+      cleanCount: typeof parsed.cleanCount === 'number' ? parsed.cleanCount : 0,
+      failCount: typeof parsed.failCount === 'number' ? parsed.failCount : 0,
+      fatigueDiverted: Boolean(parsed.fatigueDiverted),
+      savedDate: typeof parsed.savedDate === 'string' ? parsed.savedDate : '',
+      savedAt: typeof parsed.savedAt === 'string' ? parsed.savedAt : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveActiveMissionDraft(snapshot: ActiveMissionSnapshot): void {
+  try {
+    window.localStorage.setItem(ACTIVE_MISSION_DRAFT_KEY, JSON.stringify(snapshot));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearActiveMissionDraft(): void {
+  try {
+    window.localStorage.removeItem(ACTIVE_MISSION_DRAFT_KEY);
+  } catch {
+    // ignore storage errors
+  }
 }

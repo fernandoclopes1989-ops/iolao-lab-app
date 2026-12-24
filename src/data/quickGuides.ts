@@ -238,23 +238,43 @@ export function getBlock2SrsQuickGuide(
 export function getBlock5VaultQuickGuide(
   chordA?: ChordVoicing | null,
   chordB?: ChordVoicing | null,
-  pairLabel?: string
+  pairLabel?: string,
+  strokeMode: 'down1' | 'down4' = 'down1'
 ): QuickGuideSpec {
   const symA = chordA?.symbol ?? 'C';
   const symB = chordB?.symbol ?? 'G';
   const isBarre = Boolean(chordA?.barre || chordB?.barre);
+  const maoEsquerda = isBarre
+    ? `Alterne ${symA} ↔ ${symB} (${pairLabel ?? ''}): alivie 100% nos tempos de preparo, posicione a pestana com a quina lateral do indicador e evite "bico de pato".`
+    : `Alterne ${symA} ↔ ${symB} segurando o bloco inteiro (use Aterrissagem Fantasma: todos os dedos juntos no ar antes de pousar no próximo Tempo 1).`;
+
+  if (strokeMode === 'down4') {
+    return {
+      maoEsquerda,
+      maoDireitaDirecao:
+        '4 descidas (1–2–3–4): faça exatamente uma batida limpa para baixo (↓) em cada tempo do compasso (1, 2, 3 e 4), alternando o acorde a cada compasso.',
+      mapaDeTempos: [
+        { beat: 'T1', direction: '↓ Baixo', action: 'TOCA', detail: `${symA}/${symB} forte` },
+        { beat: 'T2', direction: '↓ Baixo', action: 'TOCA', detail: 'constante' },
+        { beat: 'T3', direction: '↓ Baixo', action: 'TOCA', detail: 'constante' },
+        { beat: 'T4', direction: '↓ Baixo', action: 'TOCA', detail: 'fecha e troca' },
+      ],
+      comoSaberSeAcertou: `Todas as 4 descidas (1–2–3–4) soam cheias e constantes em ${symA} e ${symB}, sem atrasar a virada para o Tempo 1.`,
+      legendaLimpa: true,
+    };
+  }
+
   return {
-    maoEsquerda: isBarre
-      ? `Alterne ${symA} ↔ ${symB} (${pairLabel ?? ''}): alivie 100% no contratempo, posicione a pestana com a quina lateral do indicador e evite "bico de pato".`
-      : `Alterne ${symA} ↔ ${symB} segurando o bloco inteiro (use Aterrissagem Fantasma: todos os dedos juntos no ar antes de pousar).`,
-    maoDireitaDirecao: 'Uma batida limpa ↓ Para baixo no Tempo 1 e Tempo 3 para checar cada corda (sem correr).',
+    maoEsquerda,
+    maoDireitaDirecao:
+      '1 descida no tempo 1: dê exatamente uma batida limpa para baixo (↓) apenas no Tempo 1 e use os tempos 2, 3 e 4 para aliviar e preparar a troca.',
     mapaDeTempos: [
-      { beat: 'T1', direction: '↓ Baixo', action: 'TOCA', detail: `checa ${symA}` },
-      { beat: 'T2', direction: '↑ Cima', action: 'NO AR', detail: 'troca/alivia' },
-      { beat: 'T3', direction: '↓ Baixo', action: 'TOCA', detail: `checa ${symB}` },
-      { beat: 'T4', direction: '↑ Cima', action: 'NO AR', detail: 'volta/alivia' },
+      { beat: 'T1', direction: '↓ Baixo', action: 'TOCA', detail: `só no T1 (${symA}/${symB})` },
+      { beat: 'T2', direction: '↑ Cima', action: 'NO AR', detail: 'prepara troca' },
+      { beat: 'T3', direction: '↓ Baixo', action: 'NO AR', detail: 'prepara troca' },
+      { beat: 'T4', direction: '↑ Cima', action: 'NO AR', detail: 'alinha dedos' },
     ],
-    comoSaberSeAcertou: `Em 40s ativo / 20s descanso, ${symA} e ${symB} chegam inteiros no clique sem trastejar.`,
+    comoSaberSeAcertou: `Somente o Tempo 1 soa inteiro e limpo; os tempos 2–3–4 ficam no ar para ${symA} e ${symB} chegarem sem trastejar.`,
     legendaLimpa: true,
   };
 }

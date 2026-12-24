@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Award,
@@ -10,14 +10,18 @@ import {
   Flame,
   Gauge,
   Home,
+  Minus,
+  Plus,
   RefreshCw,
   Shield,
   Volume2,
   VolumeX,
+  ZoomIn,
 } from 'lucide-react';
 import { AppTab, ReverbMode } from '../../types/domain';
 import { CloudSyncStatus } from '../../engine/supabaseSync';
 import { getXpLevelInfo } from '../../engine/progressEngine';
+import { ZOOM_PRESETS } from '../../engine/storage';
 
 interface AppShellProps {
   activeTab: AppTab;
@@ -33,6 +37,8 @@ interface AppShellProps {
   reverbMode: ReverbMode;
   muted: boolean;
   onToggleMute: () => void;
+  deviceZoomPct?: number;
+  onChangeDeviceZoomPct?: (pct: number) => void;
   children: React.ReactNode;
 }
 
@@ -63,9 +69,24 @@ export const AppShell: React.FC<AppShellProps> = ({
   reverbMode,
   muted,
   onToggleMute,
+  deviceZoomPct = 100,
+  onChangeDeviceZoomPct,
   children,
 }) => {
   const levelInfo = getXpLevelInfo(xp);
+  const [zoomMenuOpen, setZoomMenuOpen] = useState(false);
+  const zoomWrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!zoomMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (zoomWrapRef.current && !zoomWrapRef.current.contains(e.target as Node)) {
+        setZoomMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [zoomMenuOpen]);
 
   return (
     <div className="min-h-screen bg-[#0B0F14] text-[#F4F1EA] flex flex-col">
@@ -80,7 +101,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#FF8A00] text-[#0B0F14] font-bold text-sm font-mono">
               V1
             </span>
-            <div className="hidden sm:block leading-tight">
+            <div className="hidden lg:block leading-tight">
               <div className="text-sm font-bold tracking-tight text-[#F4F1EA]">
                 Violão Lab
               </div>
@@ -90,7 +111,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             </div>
           </button>
 
-          {/* Desktop 5 Lean Navigation Tabs */}
+          {/* Desktop / Landscape Mobile 5 Lean Navigation Tabs */}
           <nav
             aria-label="Navegação principal"
             className="hidden md:flex items-center gap-1"
@@ -103,14 +124,15 @@ export const AppShell: React.FC<AppShellProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => onSelectTab(item.id)}
-                  className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 h-9 px-2.5 lg:px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
                       ? 'bg-[#1B2431] text-[#FF8A00] border border-[#FF8A00]/45'
                       : 'text-[#9BA6B2] hover:text-[#F4F1EA] hover:bg-[#141B24]'
                   }`}
                 >
                   <Icon className="w-4 h-4" aria-hidden="true" />
-                  <span>{item.label}</span>
+                  <span className="lg:hidden">{item.shortLabel}</span>
+                  <span className="hidden lg:inline">{item.label}</span>
                 </button>
               );
             })}
@@ -147,7 +169,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               ) : (
                 <Cloud className="w-3.5 h-3.5" aria-hidden="true" />
               )}
-              <span className="hidden sm:inline">
+              <span className="hidden lg:inline">
                 {cloudStatus === 'local_only'
                   ? 'Local'
                   : cloudStatus === 'logged_out'
@@ -173,14 +195,87 @@ export const AppShell: React.FC<AppShellProps> = ({
               )}
             </span>
 
+            {onChangeDeviceZoomPct && (
+              <div className="relative" ref={zoomWrapRef}>
+                <button
+                  type="button"
+                  onClick={() => setZoomMenuOpen((o) => !o)}
+                  data-testid="header-zoom-button"
+                  aria-expanded={zoomMenuOpen}
+                  aria-label={`Zoom da tela: ${deviceZoomPct}%`}
+                  title="Ajustar zoom da tela neste aparelho"
+                  className={`inline-flex items-center gap-1 h-9 px-2 rounded-lg border text-xs font-mono font-semibold transition-colors cursor-pointer ${
+                    deviceZoomPct !== 100
+                      ? 'bg-[#38BDF8]/15 border-[#38BDF8]/50 text-[#BAE6FD]'
+                      : 'bg-[#141B24] border-[#243040] hover:border-[#FF8A00] text-[#F4F1EA]'
+                  }`}
+                >
+                  <ZoomIn className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
+                  <span className="tabular-nums">{deviceZoomPct}%</span>
+                </button>
+
+                {zoomMenuOpen && (
+                  <div
+                    className="absolute right-0 mt-2 w-64 rounded-2xl bg-[#141B24] border border-[#243040] p-3.5 shadow-2xl space-y-2.5 z-50"
+                    data-testid="header-zoom-popover"
+                  >
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-[#F4F1EA]">Zoom da Tela</span>
+                      <span className="text-[10px] font-mono text-[#9BA6B2]">Só neste aparelho</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onChangeDeviceZoomPct(deviceZoomPct - 5)}
+                        disabled={deviceZoomPct <= 85}
+                        className="h-9 w-9 rounded-lg bg-[#10161F] border border-[#243040] hover:border-[#FF8A00] inline-flex items-center justify-center text-[#F4F1EA] disabled:opacity-35 cursor-pointer"
+                        aria-label="Diminuir zoom da tela"
+                      >
+                        <Minus className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                      <span className="font-mono text-sm font-bold text-[#FF8A00] tabular-nums">
+                        {deviceZoomPct}%
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onChangeDeviceZoomPct(deviceZoomPct + 5)}
+                        disabled={deviceZoomPct >= 150}
+                        className="h-9 w-9 rounded-lg bg-[#10161F] border border-[#243040] hover:border-[#FF8A00] inline-flex items-center justify-center text-[#F4F1EA] disabled:opacity-35 cursor-pointer"
+                        aria-label="Aumentar zoom da tela"
+                      >
+                        <Plus className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {ZOOM_PRESETS.map((p) => (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => onChangeDeviceZoomPct(p)}
+                          className={`flex-1 min-w-[44px] h-8 rounded-lg font-mono text-[11px] font-bold border cursor-pointer ${
+                            deviceZoomPct === p
+                              ? 'bg-[#FF8A00] border-[#FF8A00] text-[#0B0F14]'
+                              : 'bg-[#10161F] border-[#243040] text-[#9BA6B2] hover:text-[#F4F1EA]'
+                          }`}
+                        >
+                          {p}%
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             <button
               type="button"
               onClick={onOpenAudioSettings}
-              className="inline-flex items-center gap-1 h-9 px-2.5 rounded-lg bg-[#141B24] border border-[#243040] hover:border-[#FF8A00] text-xs font-medium text-[#F4F1EA] transition-colors cursor-pointer"
-              title="Ajustar volume e reverb da sala (botões táteis)"
+              className="inline-flex items-center gap-1 h-9 px-2 lg:px-2.5 rounded-lg bg-[#141B24] border border-[#243040] hover:border-[#FF8A00] text-xs font-medium text-[#F4F1EA] transition-colors cursor-pointer"
+              title="Ajustar volume, reverb e zoom (botões táteis)"
+              aria-label={`Sala e Áudio (${reverbMode === 'room' ? 'Sala' : 'Seco'})`}
             >
-              <span className="hidden sm:inline">{reverbMode === 'room' ? 'Sala' : 'Seco'}</span>
-              <span className="sm:hidden text-[11px] font-mono">{reverbMode === 'room' ? 'SALA' : 'SECO'}</span>
+              <span className="hidden lg:inline">{reverbMode === 'room' ? 'Sala' : 'Seco'}</span>
+              <span className="lg:hidden text-[11px] font-mono">{reverbMode === 'room' ? 'SALA' : 'SECO'}</span>
             </button>
 
             <button
@@ -199,18 +294,18 @@ export const AppShell: React.FC<AppShellProps> = ({
             <button
               type="button"
               onClick={onOpenTuner}
-              className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-lg bg-[#141B24] border border-[#243040] hover:border-[#FF8A00] text-xs font-medium text-[#F4F1EA] transition-colors whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1.5 h-9 px-2 lg:px-3 rounded-lg bg-[#141B24] border border-[#243040] hover:border-[#FF8A00] text-xs font-medium text-[#F4F1EA] transition-colors whitespace-nowrap cursor-pointer"
               aria-label="Abrir afinador de referência"
             >
               <Gauge className="w-4 h-4 text-[#FF8A00]" aria-hidden="true" />
-              <span className="hidden sm:inline">Afinar</span>
+              <span className="hidden lg:inline">Afinar</span>
             </button>
           </div>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-5 pt-4 pb-24 md:pb-10">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-5 pt-4 pb-24 md:pb-10 overflow-x-auto">
         {children}
       </main>
 

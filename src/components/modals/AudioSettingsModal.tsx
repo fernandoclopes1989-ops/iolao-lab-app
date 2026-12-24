@@ -1,6 +1,7 @@
 import React from 'react';
-import { Volume2, X } from 'lucide-react';
+import { Monitor, Volume2, X } from 'lucide-react';
 import { DidacticSpeed, ReverbMode, UserSettings } from '../../types/domain';
+import { ZOOM_PRESETS } from '../../engine/storage';
 import { TactileStepper } from '../ui/TactileStepper';
 
 interface AudioSettingsModalProps {
@@ -8,6 +9,8 @@ interface AudioSettingsModalProps {
   onClose: () => void;
   settings: UserSettings;
   onChange: (next: Partial<UserSettings>) => void;
+  deviceZoomPct?: number;
+  onChangeDeviceZoomPct?: (pct: number) => void;
 }
 
 export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({
@@ -15,6 +18,8 @@ export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({
   onClose,
   settings,
   onChange,
+  deviceZoomPct = 100,
+  onChangeDeviceZoomPct,
 }) => {
   if (!isOpen) return null;
 
@@ -23,14 +28,14 @@ export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="Ajustes de áudio e reverb"
+      aria-label="Ajustes de áudio, reverb e zoom da tela"
     >
-      <div className="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-[#141B24] border border-[#243040] p-5 space-y-5">
+      <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-[#141B24] border border-[#243040] p-5 space-y-5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Volume2 className="w-5 h-5 text-[#FF8A00]" aria-hidden="true" />
             <div>
-              <h2 className="text-base font-bold text-[#F4F1EA]">Áudio Nylon & Sala</h2>
+              <h2 className="text-base font-bold text-[#F4F1EA]">Áudio Nylon & Tela</h2>
               <p className="text-xs text-[#9BA6B2]">Controles táteis (zero sliders) · 440 Hz</p>
             </div>
           </div>
@@ -121,6 +126,29 @@ export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({
             ))}
           </div>
         </div>
+
+        {onChangeDeviceZoomPct && (
+          <div className="pt-3 border-t border-[#243040] space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="inline-flex items-center gap-1.5 font-medium text-[#F4F1EA]">
+                <Monitor className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
+                Zoom da Tela (só neste aparelho)
+              </span>
+              <span className="text-[10px] font-mono text-[#9BA6B2]">Não vai p/ nuvem</span>
+            </div>
+            <TactileStepper
+              label="Tamanho de letras e botões"
+              value={deviceZoomPct}
+              min={85}
+              max={150}
+              step={5}
+              bigStep={15}
+              unit="%"
+              presets={[...ZOOM_PRESETS]}
+              onChange={onChangeDeviceZoomPct}
+            />
+          </div>
+        )}
       </div>
     </div>
   );

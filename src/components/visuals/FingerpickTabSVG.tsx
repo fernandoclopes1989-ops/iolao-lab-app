@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
+import { Maximize2 } from 'lucide-react';
 import { ChordVoicing, RightHandPattern } from '../../types/domain';
 import { getFingerpickBeatLabels } from '../../data/quickGuides';
 import { audioEngine } from '../../engine/audioEngine';
+import { DiagramZoomModal } from '../modals/DiagramZoomModal';
 
 interface FingerpickTabSVGProps {
   pattern: RightHandPattern;
@@ -9,6 +11,7 @@ interface FingerpickTabSVGProps {
   isPlaying: boolean;
   activeBarIndex?: number | null;
   onBarChange?: (barIndex: number, beatInBar: number) => void;
+  hideZoomButton?: boolean;
 }
 
 const STRING_LABELS = ['e', 'B', 'G', 'D', 'A', 'E'] as const; // top (1ª) -> bottom (6ª)
@@ -33,9 +36,11 @@ export const FingerpickTabSVG: React.FC<FingerpickTabSVGProps> = ({
   isPlaying,
   activeBarIndex = null,
   onBarChange,
+  hideZoomButton = false,
 }) => {
   const sequence = pattern.pickSequence ?? ['P', 'i', 'm', 'a'];
   const [activeCol, setActiveCol] = useState<number>(-1);
+  const [zoomOpen, setZoomOpen] = useState(false);
   const onBarChangeRef = React.useRef(onBarChange);
   onBarChangeRef.current = onBarChange;
   const lastBarRef = React.useRef(-1);
@@ -99,13 +104,26 @@ export const FingerpickTabSVG: React.FC<FingerpickTabSVGProps> = ({
         <span className="font-semibold text-[#F4F1EA]">
           Tablatura de Dedilhado · {pattern.shortName} ({pattern.timeSignature})
         </span>
-        <span className="text-[#FF8A00] font-mono text-[11px] font-semibold">
-          {activeChord
-            ? activeBarIndex !== null
-              ? `Compasso ${(activeBarIndex % 2) + 1} (${activeChord.symbol}): P na ${bassStringNum}ª corda`
-              : `Baixo (P) em ${activeChord.symbol}: ${bassStringNum}ª corda`
-            : 'P nos bordões · i-m-a nas primas'}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[#FF8A00] font-mono text-[11px] font-semibold">
+            {activeChord
+              ? activeBarIndex !== null
+                ? `Compasso ${(activeBarIndex % 2) + 1} (${activeChord.symbol}): P na ${bassStringNum}ª corda`
+                : `Baixo (P) em ${activeChord.symbol}: ${bassStringNum}ª corda`
+              : 'P nos bordões · i-m-a nas primas'}
+          </span>
+          {!hideZoomButton && (
+            <button
+              type="button"
+              onClick={() => setZoomOpen(true)}
+              data-testid="fingerpick-ampliar"
+              className="inline-flex items-center gap-1 h-7 px-2 rounded-lg bg-[#141B24] border border-[#243040] hover:border-[#38BDF8] text-[11px] font-semibold text-[#38BDF8] cursor-pointer"
+            >
+              <Maximize2 className="w-3 h-3" aria-hidden="true" />
+              Ampliar
+            </button>
+          )}
+        </div>
       </div>
 
       <svg
@@ -256,6 +274,24 @@ export const FingerpickTabSVG: React.FC<FingerpickTabSVGProps> = ({
         <span className="text-[#C084FC]">● a ↑ = Anelar puxa (1ª e)</span>
         {sequence.includes('ghost') && <span>(·) = pausa sem tocar</span>}
       </div>
+
+      {!hideZoomButton && (
+        <DiagramZoomModal
+          isOpen={zoomOpen}
+          onClose={() => setZoomOpen(false)}
+          title={`Tablatura Ampliada · ${pattern.name}`}
+          subtitle="Polegar P nos bordões e i-m-a nas cordas primas"
+          renderContent={() => (
+            <FingerpickTabSVG
+              pattern={pattern}
+              activeChord={activeChord}
+              isPlaying={isPlaying}
+              activeBarIndex={activeBarIndex}
+              hideZoomButton
+            />
+          )}
+        />
+      )}
     </div>
   );
 };

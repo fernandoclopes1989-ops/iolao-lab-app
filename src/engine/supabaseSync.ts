@@ -116,6 +116,7 @@ export function hasMeaningfulLocalProgress(s: StorageState): boolean {
   if (s.streak.current > 0 || s.streak.best > 0) return true;
   if (s.stretchLadderFret !== 7 || s.stretchPattern !== '1-2-3' || s.stretchCleanStreak > 0) return true;
   if (Object.keys(s.permBpmRecords).length > 0 || Object.keys(s.oneMinChangeRecords).length > 0) return true;
+  if (Object.keys(s.bpmProgress ?? {}).length > 0) return true;
   if (s.tapRhythmBestAccuracy !== null || s.intervalHunterAttempts > 0 || s.labChallengeAttempts > 0) return true;
   if (Object.values(s.earStats).some((e) => e.attempts > 0)) return true;
   const itemValues = Object.values(s.items);
@@ -143,6 +144,7 @@ export function canonicalStateSignature(s: StorageState): string {
     earStats: s.earStats,
     permBpmRecords: s.permBpmRecords,
     oneMinChangeRecords: s.oneMinChangeRecords,
+    bpmProgress: s.bpmProgress ?? {},
     stretchLadderFret: s.stretchLadderFret,
     stretchCleanStreak: s.stretchCleanStreak,
     stretchPattern: s.stretchPattern,

@@ -1,13 +1,16 @@
 import React, { useState } from 'react';
-import { ArrowRight, Volume2 } from 'lucide-react';
+import { ArrowRight, Maximize2, Volume2 } from 'lucide-react';
 import { SWAP_XRAY_DATA, getChordById } from '../../data/chords';
-import { SwapFingerVector } from '../../types/domain';
+import { GChordStyle, SwapFingerVector } from '../../types/domain';
 import { audioEngine } from '../../engine/audioEngine';
 import { ChordDiagramMini } from './ChordDiagramMini';
+import { DiagramZoomModal } from '../modals/DiagramZoomModal';
 
 interface SwapXRaySVGProps {
   pairId: string;
   activeHighlight?: 'A' | 'B' | null;
+  gStyle?: GChordStyle;
+  onChangeGStyle?: (next: GChordStyle) => void;
 }
 
 const STRING_SHORT_TOP = ['6ª E', '5ª A', '4ª D', '3ª G', '2ª B', '1ª e'] as const;
@@ -18,17 +21,47 @@ const CLASSIC_G_FINGERS: SwapFingerVector[] = [
   { finger: 3, role: 'jump', fromString: 1, fromFret: 3, toString: 5, toFret: 3, landingOrder: 2, note: 'Pula para 1ª corda, casa 3 (dedo anelar)' },
 ];
 
-export const SwapXRaySVG: React.FC<SwapXRaySVGProps> = ({ pairId, activeHighlight = null }) => {
+const FOUR_FINGER_G_FINGERS: SwapFingerVector[] = [
+  { finger: 2, role: 'jump', fromString: 2, fromFret: 2, toString: 0, toFret: 3, landingOrder: 1, blockLabel: 'Base 2–1 · #1', note: 'Sobe para 6ª corda, casa 3 (dedo médio)' },
+  { finger: 1, role: 'jump', fromString: 4, fromFret: 1, toString: 1, toFret: 2, landingOrder: 1, blockLabel: 'Base 2–1 · #1', note: 'Sobe para 5ª corda, casa 2 (dedo indicador)' },
+  { finger: 3, role: 'jump', fromString: 1, fromFret: 3, toString: 4, toFret: 3, landingOrder: 2, note: 'Pula para 2ª corda, casa 3 (nota Ré, dedo 3)' },
+  { finger: 4, role: 'jump', fromString: -1, fromFret: 0, toString: 5, toFret: 3, landingOrder: 2, note: 'Entra do ar na 1ª corda, casa 3 (dedo 4)' },
+];
+
+export const SwapXRaySVG: React.FC<SwapXRaySVGProps> = ({
+  pairId,
+  activeHighlight = null,
+  gStyle: controlledGStyle,
+  onChangeGStyle,
+}) => {
   const [reversed, setReversed] = useState(false);
   // Side-by-side "Antes -> Depois" is default for instant clarity; "Ver com Setas" shows biomechanical trajectories
   const [viewMode, setViewMode] = useState<'side_by_side' | 'xray'>('side_by_side');
-  const [gStyle, setGStyle] = useState<'pincer' | 'classic'>('pincer');
+  const [localGStyle, setLocalGStyle] = useState<GChordStyle>('pincer');
+  const [zoomOpen, setZoomOpen] = useState(false);
+
+  const gStyle = controlledGStyle ?? localGStyle;
+  const setGStyle = (next: GChordStyle) => {
+    if (onChangeGStyle) onChangeGStyle(next);
+    else setLocalGStyle(next);
+  };
 
   const data = SWAP_XRAY_DATA[pairId] ?? SWAP_XRAY_DATA.pair_c_g;
   const isCG = data.id === 'pair_c_g';
 
-  const effectiveToId = isCG ? (gStyle === 'pincer' ? 'G_pincer' : 'G') : data.toChordId;
-  const effectiveFingers = isCG && gStyle === 'classic' ? CLASSIC_G_FINGERS : data.fingers;
+  const effectiveToId = isCG
+    ? gStyle === 'pincer'
+      ? 'G_pincer'
+      : gStyle === 'four_fingers'
+        ? 'G_alt'
+        : 'G'
+    : data.toChordId;
+  const effectiveFingers =
+    isCG && gStyle === 'classic'
+      ? CLASSIC_G_FINGERS
+      : isCG && gStyle === 'four_fingers'
+        ? FOUR_FINGER_G_FINGERS
+        : data.fingers;
 
   const chordA = getChordById(reversed ? effectiveToId : data.fromChordId);
   const chordB = getChordById(reversed ? data.fromChordId : effectiveToId);
@@ -97,7 +130,9 @@ export const SwapXRaySVG: React.FC<SwapXRaySVGProps> = ({ pairId, activeHighligh
           <p className="text-xs text-[#9BA6B2]">
             {isCG && gStyle === 'classic'
               ? 'Troca para G clássico (dedos 2-1-3)'
-              : data.protocolTitle}
+              : isCG && gStyle === 'four_fingers'
+                ? 'Troca para G 4 dedos (com Ré dobrado na 2ª corda)'
+                : data.protocolTitle}
           </p>
         </div>
 
@@ -141,33 +176,53 @@ export const SwapXRaySVG: React.FC<SwapXRaySVGProps> = ({ pairId, activeHighligh
             <Volume2 className="w-3.5 h-3.5 text-[#FF8A00]" aria-hidden="true" />
             Ouvir
           </button>
+          <button
+            type="button"
+            onClick={() => setZoomOpen(true)}
+            data-testid="swap-xray-ampliar"
+            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#141B24] border border-[#243040] text-xs font-semibold text-[#38BDF8] hover:border-[#38BDF8] cursor-pointer"
+          >
+            <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+            Ampliar
+          </button>
         </div>
       </div>
 
-      {/* Pincer vs Classic toggle specifically for C ↔ G */}
+      {/* Pincer vs Classic vs 4-finger G toggle specifically for C ↔ G */}
       {isCG && (
-        <div className="flex flex-wrap items-center gap-2 bg-[#141B24] border border-[#243040] rounded-xl p-1.5">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 bg-[#141B24] border border-[#243040] rounded-xl p-1.5">
           <button
             type="button"
             onClick={() => setGStyle('pincer')}
-            className={`flex-1 min-w-[160px] h-9 px-3 rounded-lg text-xs font-bold cursor-pointer ${
+            className={`h-9 px-2.5 rounded-lg text-xs font-bold cursor-pointer ${
               gStyle === 'pincer'
                 ? 'bg-[#FF8A00] text-[#0B0F14]'
                 : 'text-[#9BA6B2] hover:text-[#F4F1EA]'
             }`}
           >
-            G em pinça 2-3-4 (recomendado)
+            G em pinça 2–3–4
           </button>
           <button
             type="button"
             onClick={() => setGStyle('classic')}
-            className={`flex-1 min-w-[160px] h-9 px-3 rounded-lg text-xs font-bold cursor-pointer ${
+            className={`h-9 px-2.5 rounded-lg text-xs font-bold cursor-pointer ${
               gStyle === 'classic'
                 ? 'bg-[#38BDF8] text-[#0B0F14]'
                 : 'text-[#9BA6B2] hover:text-[#F4F1EA]'
             }`}
           >
-            G clássico 1-2-3
+            G clássico 1–2–3
+          </button>
+          <button
+            type="button"
+            onClick={() => setGStyle('four_fingers')}
+            className={`h-9 px-2.5 rounded-lg text-xs font-bold cursor-pointer ${
+              gStyle === 'four_fingers'
+                ? 'bg-[#34D399] text-[#0B0F14]'
+                : 'text-[#9BA6B2] hover:text-[#F4F1EA]'
+            }`}
+          >
+            G 4 dedos (com Ré na 2ª)
           </button>
         </div>
       )}
@@ -604,14 +659,148 @@ export const SwapXRaySVG: React.FC<SwapXRaySVGProps> = ({ pairId, activeHighligh
         {hasLeave && <span className="text-[#94A3B8]">× Sai do acorde (cinza)</span>}
       </div>
 
+      {/* Chord diagram symbols legend (× / ○ / T) */}
+      <div
+        className="rounded-lg bg-[#141B24] border border-[#243040] px-3 py-2 text-[11px] text-[#9BA6B2] flex flex-wrap gap-x-4 gap-y-1"
+        data-testid="swap-xray-chord-legend"
+      >
+        <span>
+          <strong className="font-mono text-[#F4F1EA]">×</strong> = não tocar (corda muda)
+        </span>
+        <span>
+          <strong className="font-mono text-[#F4F1EA]">○</strong> = corda solta
+        </span>
+        <span>
+          <strong className="font-mono text-[#FF8A00]">T</strong> = tônica (nota que dá nome ao acorde)
+        </span>
+      </div>
+
+      {isCG && (
+        <div
+          className="rounded-lg bg-[#141B24]/70 border border-[#243040] px-3 py-2 text-xs text-[#CBD5E1] leading-relaxed"
+          data-testid="g-voicing-explanation"
+        >
+          <strong className="text-[#34D399]">Por que G com 3 e 4 dedos são o mesmo acorde?</strong>{' '}
+          Todo Sol maior (G) usa só a tríade <strong>G–B–D</strong>. Na versão de 3 dedos, a 2ª corda fica solta (<strong>B</strong>) e a pinça 2–3 facilita o C ↔ G; na de 4 dedos, o dedo 3 prende a casa 3 da 2ª corda (dobrando o <strong>D</strong>), deixando o som mais cheio e preparando pontes para D, C9 e Em7.
+        </div>
+      )}
+
       <p className="text-xs text-[#F4F1EA] leading-relaxed">
         {isCG && gStyle === 'classic'
           ? 'No G clássico, os dedos 2-1-3 substituem a forma do C. Prefira a pinça 2-3-4 quando vier direto de C!'
-          : data.protocolTip}{' '}
-        {!(isCG && gStyle === 'classic') && (
+          : isCG && gStyle === 'four_fingers'
+            ? 'No G de 4 dedos, suba 2 e 1 para os bordões e ancore 3 e 4 juntos na casa 3 das cordas 2ª e 1ª.'
+            : data.protocolTip}{' '}
+        {!(isCG && (gStyle === 'classic' || gStyle === 'four_fingers')) && (
           <span className="text-[#9BA6B2]">{data.landingTip}</span>
         )}
       </p>
+
+      <DiagramZoomModal
+        isOpen={zoomOpen}
+        onClose={() => setZoomOpen(false)}
+        title={`Raio-X Ampliado · ${chordA.symbol} → ${chordB.symbol}`}
+        subtitle={viewMode === 'side_by_side' ? 'Clique em qualquer diagrama para ouvir o acorde' : 'Setas de movimento dedo a dedo'}
+        showChordLegend
+        renderContent={() =>
+          viewMode === 'side_by_side' ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 w-full">
+              <div className="rounded-xl bg-[#10161F] border border-[#243040] p-4 flex flex-col items-center gap-2">
+                <span className="text-xs font-mono uppercase text-[#9BA6B2]">Antes · {chordA.symbol}</span>
+                <ChordDiagramMini
+                  voicing={chordA}
+                  fluid
+                  showIntervals={false}
+                  className="w-full"
+                  onPlay={() => audioEngine.playChord(chordA, { velocity: 0.45 })}
+                />
+                <span className="text-xs text-[#9BA6B2] text-center">{chordA.label}</span>
+              </div>
+              <div className="rounded-xl bg-[#10161F] border border-[#FF8A00]/45 p-4 flex flex-col items-center gap-2">
+                <span className="text-xs font-mono uppercase text-[#FF8A00]">Depois · {chordB.symbol}</span>
+                <ChordDiagramMini
+                  voicing={chordB}
+                  fluid
+                  showIntervals={false}
+                  className="w-full"
+                  onPlay={() => audioEngine.playChord(chordB, { velocity: 0.45 })}
+                />
+                <span className="text-xs text-[#9BA6B2] text-center">{chordB.label}</span>
+              </div>
+            </div>
+          ) : (
+            <svg
+              viewBox={`0 0 ${svgW} ${svgH}`}
+              className="w-full mx-auto h-auto block select-none bg-[#10161F] rounded-xl border border-[#243040] p-2"
+              role="img"
+              aria-label={`Raio-X ampliado de troca de ${chordA.symbol} para ${chordB.symbol}`}
+            >
+              <defs>
+                <marker id="arrowJumpZoom" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
+                  <path d="M0,0 L8,4 L0,8 Z" fill="#38BDF8" />
+                </marker>
+                <marker id="arrowGuideZoom" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
+                  <path d="M0,0 L8,4 L0,8 Z" fill="#FBBF24" />
+                </marker>
+              </defs>
+              {STRING_SHORT_TOP.map((lbl, s) => (
+                <text key={`zsl_${s}`} x={padLeft + s * stepX} y={24} textAnchor="middle" fill="#9BA6B2" fontSize={10.5} fontWeight="600" fontFamily="IBM Plex Mono, monospace">
+                  {lbl}
+                </text>
+              ))}
+              {baseFret === 1 && (
+                <line x1={padLeft - 2} y1={padTop} x2={padLeft + gridW + 2} y2={padTop} stroke="#F4F1EA" strokeWidth={4} />
+              )}
+              {Array.from({ length: numFrets + 1 }).map((_, f) => (
+                <line key={`zf_${f}`} x1={padLeft} y1={padTop + f * stepY} x2={padLeft + gridW} y2={padTop + f * stepY} stroke="#334155" strokeWidth={1.3} />
+              ))}
+              {Array.from({ length: numFrets }).map((_, f) => (
+                <text key={`zfn_${f}`} x={padLeft - 14} y={padTop + (f + 0.5) * stepY + 4} textAnchor="end" fill="#9BA6B2" fontSize={11.5} fontWeight="600" fontFamily="IBM Plex Mono, monospace">
+                  {baseFret + f}ª
+                </text>
+              ))}
+              {Array.from({ length: 6 }).map((_, s) => (
+                <line key={`zs_${s}`} x1={padLeft + s * stepX} y1={padTop} x2={padLeft + s * stepX} y2={padTop + gridH} stroke="#64748B" strokeWidth={Math.max(1, 2.2 - s * 0.2)} />
+              ))}
+              {chordB.barre && (() => {
+                const rel = chordB.barre.fret - baseFret;
+                if (rel < 0 || rel >= numFrets) return null;
+                const x1 = padLeft + chordB.barre.fromString * stepX - 12;
+                const x2 = padLeft + chordB.barre.toString * stepX + 12;
+                const cy = padTop + (rel + 0.5) * stepY;
+                return (
+                  <rect x={x1} y={cy - 13} width={x2 - x1} height={26} rx={13} fill="#FF8A00" fillOpacity={0.22} stroke="#FF8A00" strokeOpacity={0.85} strokeWidth={2} />
+                );
+              })()}
+              {resolvedList.map(({ fa, fromS, fromF, toS, toF, kind, color }) => {
+                if (kind === 'leave' || toS < 0 || toF <= 0) return null;
+                const tx = padLeft + toS * stepX;
+                const ty = padTop + (toF - baseFret + 0.5) * stepY;
+                if (fromS < 0 || fromF <= 0) {
+                  return (
+                    <g key={`zfv_${fa.finger}`}>
+                      <circle cx={tx} cy={ty} r={13} fill={color} fillOpacity={0.22} stroke={color} strokeWidth={2.2} />
+                      <text x={tx} y={ty + 4} textAnchor="middle" fill="#F4F1EA" fontSize={11} fontWeight="700" fontFamily="IBM Plex Mono, monospace">{fa.finger}</text>
+                    </g>
+                  );
+                }
+                const fx = padLeft + fromS * stepX;
+                const fy = padTop + (fromF - baseFret + 0.5) * stepY;
+                const isSame = kind === 'pivot';
+                return (
+                  <g key={`zfv_${fa.finger}`}>
+                    {!isSame && (
+                      <line x1={fx} y1={fy} x2={tx} y2={ty} stroke={color} strokeWidth={2.6} strokeDasharray={kind === 'guide' ? '6 4' : undefined} markerEnd={kind === 'guide' ? 'url(#arrowGuideZoom)' : 'url(#arrowJumpZoom)'} />
+                    )}
+                    <circle cx={fx} cy={fy} r={isSame ? 13.5 : 10.5} fill={isSame ? color : '#141B24'} stroke={color} strokeWidth={2.2} />
+                    <text x={fx} y={fy + 3.8} textAnchor="middle" fill={isSame ? '#0B0F14' : '#F4F1EA'} fontSize={10.5} fontWeight="700" fontFamily="IBM Plex Mono, monospace">{fa.finger}</text>
+                  </g>
+                );
+              })}
+            </svg>
+          )
+        }
+      />
     </div>
   );
 };

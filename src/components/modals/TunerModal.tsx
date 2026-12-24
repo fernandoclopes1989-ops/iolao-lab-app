@@ -41,7 +41,7 @@ export const TunerModal: React.FC<TunerModalProps> = ({ isOpen, onClose }) => {
       aria-modal="true"
       aria-label="Afinador de referência E-A-D-G-B-E"
     >
-      <div className="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-[#141B24] border border-[#243040] p-5 space-y-4">
+      <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-[#141B24] border border-[#243040] p-5 space-y-4">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-lg font-semibold text-[#F4F1EA]">

@@ -8,6 +8,7 @@ interface ChordDiagramMiniProps {
   voicing: ChordVoicing;
   showIntervals?: boolean;
   size?: 'sm' | 'md';
+  fluid?: boolean;
   onClick?: () => void;
   onPlay?: () => void;
   className?: string;
@@ -17,6 +18,7 @@ export const ChordDiagramMini: React.FC<ChordDiagramMiniProps> = ({
   voicing,
   showIntervals = true,
   size = 'md',
+  fluid = false,
   onClick,
   onPlay,
   className = '',
@@ -54,9 +56,9 @@ export const ChordDiagramMini: React.FC<ChordDiagramMiniProps> = ({
     >
       <svg
         viewBox={`0 0 ${w} ${h}`}
-        width={w}
-        height={h}
-        className="select-none"
+        width={fluid ? undefined : w}
+        height={fluid ? undefined : h}
+        className={fluid ? 'w-full h-auto select-none' : 'select-none'}
         role="img"
         aria-label={`Diagrama do acorde ${voicing.symbol}`}
       >
