@@ -153,13 +153,11 @@ export const ExamsEarView: React.FC<ExamsEarViewProps> = ({
 
     const passed = total >= 70;
     setHSubmitted({ score100: total, passed, sectionScores });
-    let unlocked: AchievementBadge[] = [];
-    onUpdateState((prev) => {
-      const res = recordHarmonyExam(prev, total, sectionScores);
-      unlocked = res.newlyUnlocked;
-      return res.state;
-    });
-    if (unlocked.length > 0 && onNotifyBadge) onNotifyBadge(unlocked);
+    const preview = recordHarmonyExam(state, total, sectionScores);
+    onUpdateState((prev) => recordHarmonyExam(prev, total, sectionScores).state);
+    if (preview.newlyUnlocked.length > 0 && onNotifyBadge) {
+      onNotifyBadge(preview.newlyUnlocked);
+    }
   };
 
   const playEarItem = (item: { kind: string; grooveMode?: 'straight' | 'swing' | '4/4' | '6/8'; midiNotes?: number[]; chordId?: string }) => {
@@ -217,13 +215,13 @@ export const ExamsEarView: React.FC<ExamsEarViewProps> = ({
     };
 
     setESubmitted({ score10: total10, score100, passed, sectionScores });
-    let unlocked: AchievementBadge[] = [];
-    onUpdateState((prev) => {
-      const res = recordEarExam(prev, total10, sectionScores, diagnosticMode);
-      unlocked = res.newlyUnlocked;
-      return res.state;
-    });
-    if (unlocked.length > 0 && onNotifyBadge) onNotifyBadge(unlocked);
+    const preview = recordEarExam(state, total10, sectionScores, diagnosticMode);
+    onUpdateState((prev) =>
+      recordEarExam(prev, total10, sectionScores, diagnosticMode).state
+    );
+    if (preview.newlyUnlocked.length > 0 && onNotifyBadge) {
+      onNotifyBadge(preview.newlyUnlocked);
+    }
   };
 
   const pianoWhiteKeys = useMemo(

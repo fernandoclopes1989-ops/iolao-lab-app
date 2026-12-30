@@ -112,7 +112,14 @@ const VAULT_DOWN4_PATTERN: RightHandPattern = {
   ],
 };
 
-const LEFT_SYMPTOMS: SymptomTag[] = ['limpo', 'abafou', 'abertura', 'escadinha', 'pestana'];
+const LEFT_SYMPTOMS: SymptomTag[] = [
+  'limpo',
+  'travou_troca',
+  'abafou',
+  'abertura',
+  'escadinha',
+  'pestana',
+];
 
 function formatClock(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
@@ -150,6 +157,11 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
     initialSnapshot?.fatigueDiverted ?? false
   );
   const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null);
+  const [lastSymptomFeedback, setLastSymptomFeedback] = useState<{
+    symptom: SymptomTag;
+    messagePt: string;
+    count: number;
+  } | null>(null);
   const [metroPlaying, setMetroPlaying] = useState(false);
   const [readyToEvaluateBpm, setReadyToEvaluateBpm] = useState(false);
   const [bpmEvalMsg, setBpmEvalMsg] = useState<string | null>(null);
@@ -232,7 +244,8 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
     }
     setReadyToEvaluateBpm(false);
     setBpmEvalMsg(null);
-  }, [blockIdx, block.kind, blockBpmKey, focusItem?.currentBpm, pattern?.defaultBpm]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blockIdx, block.kind, blockBpmKey]);
 
   useEffect(() => {
     if (!timerRunning || sessionDone) return;
@@ -296,18 +309,16 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
   };
 
   const handleBlockBpmEval = (evaluation: BpmEvaluation) => {
-    let msg = '';
-    let suggested = bpm;
-    onUpdateState((prev) => {
-      const res = recordBpmEvaluation(prev, blockBpmKey, bpm, evaluation, {
-        syncItemId: block.itemId,
-      });
-      msg = res.messagePt;
-      suggested = res.entry.proximoBpmSugerido;
-      return res.state;
+    const preview = recordBpmEvaluation(state, blockBpmKey, bpm, evaluation, {
+      syncItemId: block.itemId,
     });
-    setBpm(suggested);
-    setBpmEvalMsg(msg);
+    onUpdateState((prev) =>
+      recordBpmEvaluation(prev, blockBpmKey, bpm, evaluation, {
+        syncItemId: block.itemId,
+      }).state
+    );
+    setBpm(preview.entry.proximoBpmSugerido);
+    setBpmEvalMsg(preview.messagePt);
     setReadyToEvaluateBpm(false);
   };
 
@@ -334,26 +345,27 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
     setDegrauAtual(1);
     setRemainingSec(plan.blocks[safeIdx]?.durationSec ?? 60);
     setFeedbackBanner(null);
+    setLastSymptomFeedback(null);
     setSrsManualIdx(0);
   };
 
   const handleFeedback = (symptom: SymptomTag) => {
     const targetId = block.itemId ?? 'pair_c_g';
-    let msg = '';
-    let fatigue = false;
+    const preview = recordPracticeFeedback(state, targetId, symptom, { sessionBpm: bpm });
 
-    onUpdateState((prev) => {
-      const out = recordPracticeFeedback(prev, targetId, symptom, { sessionBpm: bpm });
-      msg = out.messagePt;
-      fatigue = out.triggeredFatigueValve;
-      return out.state;
-    });
+    onUpdateState((prev) => recordPracticeFeedback(prev, targetId, symptom, { sessionBpm: bpm }).state);
 
     if (symptom === 'limpo') setCleanCount((c) => c + 1);
     else setFailCount((f) => f + 1);
 
-    setFeedbackBanner(msg);
-    if (fatigue) {
+    setFeedbackBanner(preview.messagePt);
+    setLastSymptomFeedback((prev) => ({
+      symptom,
+      messagePt: preview.messagePt,
+      count: (prev?.symptom === symptom ? prev.count : 0) + 1,
+    }));
+
+    if (preview.triggeredFatigueValve) {
       setFatigueDiverted(true);
       stopSyncedMetro();
       const earIdx = plan.blocks.findIndex((b) => !b.requiresPhysical);
@@ -536,15 +548,19 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
           <WarmupTwoParts
             state={state}
             onUpdateState={onUpdateState}
-            onWarmupOutcome={(kind) => {
+            onWarmupOutcome={(kind, messagePt) => {
               if (kind === 'clean') {
                 setCleanCount((c) => c + 1);
-                setFeedbackBanner('Bloco 1 registrado como Limpo! (+10 XP)');
+                setFeedbackBanner(messagePt || 'Bloco 1 registrado como Limpo! (+10 XP)');
               } else {
                 setFailCount((f) => f + 1);
-                setFeedbackBanner('Abertura apertada registrada — confira a sugestão de região acima.');
+                setFeedbackBanner(messagePt || 'Abertura apertada registrada.');
               }
             }}
+            onGoToVault={(() => {
+              const vaultIdx = plan.blocks.findIndex((b) => b.kind === 'vault');
+              return vaultIdx >= 0 ? () => handleGoBlock(vaultIdx) : undefined;
+            })()}
           />
         )}
 
@@ -1039,25 +1055,55 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
           </button>
         )}
 
-        {block.requiresPhysical && block.kind !== 'lesson' && (
-          <div className="pt-3 border-t border-[#243040] space-y-2">
-            <div className="text-xs font-medium text-[#9BA6B2]">Como saiu esta passada?</div>
-            <div className="flex flex-wrap gap-2">
-              {LEFT_SYMPTOMS.map((sym) => (
-                <button
-                  key={sym}
-                  type="button"
-                  onClick={() => handleFeedback(sym)}
-                  className={`h-9 px-3 rounded-lg text-xs font-bold border cursor-pointer ${
-                    sym === 'limpo'
-                      ? 'bg-[#102420] border-[#34D399]/60 text-[#34D399]'
-                      : 'bg-[#10161F] border-[#243040] text-[#F4F1EA] hover:border-[#F87171]'
-                  }`}
-                >
-                  {SYMPTOM_LABELS[sym]}
-                </button>
-              ))}
+        {block.requiresPhysical && block.kind !== 'lesson' && block.kind !== 'warmup' && (
+          <div className="pt-3 border-t border-[#243040] space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium text-[#9BA6B2]">Como saiu esta passada?</span>
+              <span className="text-[11px] font-mono text-[#64748B]">
+                Registrando em: <strong className="text-[#CBD5E1]">{state.items[block.itemId ?? 'pair_c_g']?.label ?? 'C ↔ G'}</strong>
+              </span>
             </div>
+            <div className="flex flex-wrap gap-2">
+              {LEFT_SYMPTOMS.map((sym) => {
+                const isSelected = lastSymptomFeedback?.symptom === sym;
+                return (
+                  <button
+                    key={sym}
+                    type="button"
+                    onClick={() => handleFeedback(sym)}
+                    className={`h-9 px-3 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                      sym === 'limpo'
+                        ? isSelected
+                          ? 'bg-[#34D399] border-[#34D399] text-[#0B0F14]'
+                          : 'bg-[#102420] border-[#34D399]/60 text-[#34D399] hover:bg-[#17352e]'
+                        : isSelected
+                          ? 'bg-[#FBBF24]/20 border-[#FBBF24] text-[#FDE68A]'
+                          : 'bg-[#10161F] border-[#243040] text-[#F4F1EA] hover:border-[#F87171]'
+                    }`}
+                  >
+                    {isSelected ? `✓ ${SYMPTOM_LABELS[sym]}` : SYMPTOM_LABELS[sym]}
+                  </button>
+                );
+              })}
+            </div>
+            {lastSymptomFeedback && (
+              <div
+                role="status"
+                data-testid="session-symptom-feedback"
+                className={`rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed flex flex-wrap items-center justify-between gap-2 ${
+                  lastSymptomFeedback.symptom === 'limpo'
+                    ? 'bg-[#102420] border-[#34D399]/55 text-[#A7F3D0]'
+                    : 'bg-[#2D2210] border-[#FBBF24]/55 text-[#FDE68A]'
+                }`}
+              >
+                <span>{lastSymptomFeedback.messagePt}</span>
+                {lastSymptomFeedback.count > 1 && (
+                  <span className="font-mono text-[10px] opacity-80">
+                    ({lastSymptomFeedback.count}x)
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         )}
 

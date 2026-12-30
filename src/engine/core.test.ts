@@ -416,6 +416,10 @@ test('Mission builder (15/25/40 min) and legacy session builder produce exact bl
   st = recordStretchWarmupOutcome(st, 'tight').state;
   assert.equal(st.stretchSuggestion?.direction, 'up');
   assert.equal(st.stretchSuggestion?.targetFret, 7);
+  st = setStretchRegion(st, 7);
+  const tightAtTop = recordStretchWarmupOutcome(st, 'tight');
+  assert.equal(tightAtTop.state.stretchSuggestion, null);
+  assert.match(tightAtTop.messagePt, /7–9/);
   st = setStretchRegion(st, 1);
   assert.equal(st.stretchLadderFret, 1);
   const migratedStretch = validateAndMigrateState(st);

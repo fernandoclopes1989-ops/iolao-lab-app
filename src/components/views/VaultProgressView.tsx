@@ -58,6 +58,7 @@ export const VaultProgressView: React.FC<VaultProgressViewProps> = ({
   const [copiedMsg, setCopiedMsg] = useState(false);
   const [emailInput, setEmailInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
+  const [vaultFeedback, setVaultFeedback] = useState<{ label: string; messagePt: string } | null>(null);
 
   const levelInfo = useMemo(() => getXpLevelInfo(state.xp), [state.xp]);
   const dueQueue = useMemo(() => getDueSrsQueue(state), [state]);
@@ -277,16 +278,28 @@ export const VaultProgressView: React.FC<VaultProgressViewProps> = ({
                 {!item.locked && (
                   <button
                     type="button"
-                    onClick={() =>
-                      onUpdateState((prev) => recordPracticeFeedback(prev, item.id, 'limpo').state)
-                    }
-                    className="shrink-0 h-8 px-2.5 rounded-lg bg-[#34D399]/15 border border-[#34D399]/40 text-[11px] font-bold text-[#6EE7B7] cursor-pointer"
+                    onClick={() => {
+                      const preview = recordPracticeFeedback(state, item.id, 'limpo');
+                      onUpdateState((prev) => recordPracticeFeedback(prev, item.id, 'limpo').state);
+                      setVaultFeedback({ label: item.label, messagePt: preview.messagePt });
+                    }}
+                    className="shrink-0 h-8 px-2.5 rounded-lg bg-[#34D399]/15 border border-[#34D399]/40 text-[11px] font-bold text-[#6EE7B7] hover:bg-[#34D399]/25 cursor-pointer"
                   >
                     +1 Limpo
                   </button>
                 )}
               </div>
             ))}
+            {vaultFeedback && (
+              <div
+                role="status"
+                data-testid="vault-inline-feedback"
+                className="rounded-xl bg-[#102420] border border-[#34D399]/55 px-3.5 py-2.5 text-xs text-[#A7F3D0] leading-relaxed"
+              >
+                <strong className="text-[#6EE7B7]">{vaultFeedback.label}:</strong>{' '}
+                {vaultFeedback.messagePt}
+              </div>
+            )}
             {stuckLessons.map((ls) => (
               <button
                 key={ls.id}

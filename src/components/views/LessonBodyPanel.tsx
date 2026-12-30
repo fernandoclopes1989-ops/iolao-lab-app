@@ -239,36 +239,28 @@ export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
   };
 
   const handleBpmEvaluation = (evaluation: BpmEvaluation) => {
-    let msg = '';
-    let suggested = bpm;
-    onUpdateState((prev) => {
-      const res = recordBpmEvaluation(prev, bpmKey, bpm, evaluation, {
-        syncItemId: lesson.linkedItemId,
-      });
-      msg = res.messagePt;
-      suggested = res.entry.proximoBpmSugerido;
-      return res.state;
+    const preview = recordBpmEvaluation(state, bpmKey, bpm, evaluation, {
+      syncItemId: lesson.linkedItemId,
     });
-    setBpm(suggested);
-    setBpmEvalMsg(msg);
+    onUpdateState((prev) =>
+      recordBpmEvaluation(prev, bpmKey, bpm, evaluation, {
+        syncItemId: lesson.linkedItemId,
+      }).state
+    );
+    setBpm(preview.entry.proximoBpmSugerido);
+    setBpmEvalMsg(preview.messagePt);
     setReadyToEvaluateBpm(false);
   };
 
   const handleRateLesson = (rating: LessonRating) => {
     stopPractice(false);
-    let msg = '';
-    let nextBpm = bpm;
-    let unlocked: AchievementBadge[] = [];
-    onUpdateState((prev) => {
-      const out = recordLessonOutcome(prev, lesson.id, rating, bpm);
-      msg = out.messagePt;
-      nextBpm = out.nextBpm;
-      unlocked = out.newlyUnlocked;
-      return out.state;
-    });
-    setBpm(nextBpm);
-    setFeedbackBanner(msg);
-    if (unlocked.length > 0 && onNotifyBadge) onNotifyBadge(unlocked);
+    const preview = recordLessonOutcome(state, lesson.id, rating, bpm);
+    onUpdateState((prev) => recordLessonOutcome(prev, lesson.id, rating, bpm).state);
+    setBpm(preview.nextBpm);
+    setFeedbackBanner(preview.messagePt);
+    if (preview.newlyUnlocked.length > 0 && onNotifyBadge) {
+      onNotifyBadge(preview.newlyUnlocked);
+    }
   };
 
   return (

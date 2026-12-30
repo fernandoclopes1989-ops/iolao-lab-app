@@ -20,7 +20,8 @@ import { QuickGuideCard } from '../ui/QuickGuideCard';
 interface WarmupTwoPartsProps {
   state: StorageState;
   onUpdateState: (updater: (prev: StorageState) => StorageState) => void;
-  onWarmupOutcome: (kind: 'clean' | 'tight') => void;
+  onWarmupOutcome: (kind: 'clean' | 'tight', messagePt: string) => void;
+  onGoToVault?: () => void;
 }
 
 const PATTERN_OPTIONS: Array<{ id: StretchPatternId; label: string; sub: string }> = [
@@ -123,6 +124,7 @@ export const WarmupTwoParts: React.FC<WarmupTwoPartsProps> = ({
   state,
   onUpdateState,
   onWarmupOutcome,
+  onGoToVault,
 }) => {
   const region = getStretchRegion(state?.stretchLadderFret ?? 7);
   const regIdx = Math.max(
@@ -143,6 +145,11 @@ export const WarmupTwoParts: React.FC<WarmupTwoPartsProps> = ({
   const [part2Mode, setPart2Mode] = useState<'downs' | 'full'>('downs');
   const [part2Bpm, setPart2Bpm] = useState(64);
   const [part2Running, setPart2Running] = useState(false);
+  const [inlineFeedback, setInlineFeedback] = useState<{
+    kind: 'clean' | 'tight';
+    messagePt: string;
+    count: number;
+  } | null>(null);
 
   const steps = useMemo(
     () => buildStretchSteps(region.startFret, patternId),
@@ -500,27 +507,94 @@ export const WarmupTwoParts: React.FC<WarmupTwoPartsProps> = ({
         <QuickGuideCard guide={part1Guide} />
 
         {/* Outcome & Auto-ramp buttons */}
-        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#243040]">
-          <button
-            type="button"
-            onClick={() => {
-              onUpdateState((prev) => recordStretchWarmupOutcome(prev, 'clean').state);
-              onWarmupOutcome('clean');
-            }}
-            className="h-10 px-3.5 rounded-lg bg-[#34D399] text-[#0B0F14] text-xs font-bold cursor-pointer"
-          >
-            Concluir Bloco 1: Limpo (+10 XP)
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              onUpdateState((prev) => recordStretchWarmupOutcome(prev, 'tight').state);
-              onWarmupOutcome('tight');
-            }}
-            className="h-10 px-3.5 rounded-lg bg-[#1B2431] border border-[#FBBF24]/60 text-[#FDE68A] text-xs font-bold cursor-pointer"
-          >
-            Abertura apertada
-          </button>
+        <div className="space-y-2.5 pt-2 border-t border-[#243040]">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const res = recordStretchWarmupOutcome(state, 'clean');
+                onUpdateState((prev) => recordStretchWarmupOutcome(prev, 'clean').state);
+                setInlineFeedback((prev) => ({
+                  kind: 'clean',
+                  messagePt: res.messagePt,
+                  count: (prev?.kind === 'clean' ? prev.count : 0) + 1,
+                }));
+                onWarmupOutcome('clean', res.messagePt);
+              }}
+              className="h-10 px-3.5 rounded-lg bg-[#34D399] text-[#0B0F14] text-xs font-bold cursor-pointer"
+            >
+              {inlineFeedback?.kind === 'clean'
+                ? '✓ Concluir Bloco 1: Limpo (+10 XP)'
+                : 'Concluir Bloco 1: Limpo (+10 XP)'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const res = recordStretchWarmupOutcome(state, 'tight');
+                onUpdateState((prev) => recordStretchWarmupOutcome(prev, 'tight').state);
+                setInlineFeedback((prev) => ({
+                  kind: 'tight',
+                  messagePt: res.messagePt,
+                  count: (prev?.kind === 'tight' ? prev.count : 0) + 1,
+                }));
+                onWarmupOutcome('tight', res.messagePt);
+              }}
+              className={`h-10 px-3.5 rounded-lg border text-xs font-bold cursor-pointer ${
+                inlineFeedback?.kind === 'tight'
+                  ? 'bg-[#FBBF24]/20 border-[#FBBF24] text-[#FDE68A]'
+                  : 'bg-[#1B2431] border-[#FBBF24]/60 text-[#FDE68A] hover:bg-[#FBBF24]/15'
+              }`}
+            >
+              {inlineFeedback?.kind === 'tight' ? '✓ Abertura apertada registrada' : 'Abertura apertada'}
+            </button>
+          </div>
+
+          {inlineFeedback && (
+            <div
+              role="status"
+              data-testid="warmup-inline-feedback"
+              className={`rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed space-y-2 ${
+                inlineFeedback.kind === 'clean'
+                  ? 'bg-[#102420] border-[#34D399]/60 text-[#A7F3D0]'
+                  : 'bg-[#2D2210] border-[#FBBF24]/60 text-[#FDE68A]'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  <strong>{inlineFeedback.kind === 'clean' ? 'Registrado:' : 'Anotado:'}</strong>{' '}
+                  {inlineFeedback.messagePt}
+                </span>
+                {inlineFeedback.count > 1 && (
+                  <span className="font-mono text-[10px] opacity-80">
+                    ({inlineFeedback.count}x)
+                  </span>
+                )}
+              </div>
+
+              {inlineFeedback.kind === 'tight' && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {part1Bpm > 48 && (
+                    <button
+                      type="button"
+                      onClick={() => setPart1Bpm(48)}
+                      className="h-8 px-2.5 rounded-lg bg-[#FBBF24] text-[#0B0F14] font-bold text-[11px] cursor-pointer"
+                    >
+                      Reduzir p/ 48 BPM
+                    </button>
+                  )}
+                  {onGoToVault && (
+                    <button
+                      type="button"
+                      onClick={onGoToVault}
+                      className="h-8 px-2.5 rounded-lg bg-[#141B24] border border-[#38BDF8]/50 text-[#BAE6FD] font-semibold text-[11px] cursor-pointer"
+                    >
+                      Dificuldade na troca de acordes? Ir para o Cofre (Bloco 5) →
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {sug && (
