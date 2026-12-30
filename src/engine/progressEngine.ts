@@ -1260,11 +1260,11 @@ export function buildMissionPlan(
       chordPair: dueTop?.kind === 'item' && state.items[dueTop.id]?.chordIds?.length
         ? (state.items[dueTop.id].chordIds as [string, string])
         : ['Em', 'D'],
-      patternId: 'pick_pima_solto',
+      patternId: 'strum_pendulo',
       description: dueTop
         ? `Revisar: ${dueTop.label} (curva 1→3→7→14d)`
-        : 'Nenhuma revisão atrasada — aqueça com acordes Em e D.',
-      instruction: 'Refaça 2 compassos limpos em andamento confortável para avançar a próxima revisão.',
+        : 'Nenhuma revisão atrasada — aqueça alternando Em e D no compasso 4/4.',
+      instruction: 'Use o metrônomo abaixo: 1 compasso (4 tempos) em cada acorde em andamento confortável.',
       requiresPhysical: true,
     },
     {

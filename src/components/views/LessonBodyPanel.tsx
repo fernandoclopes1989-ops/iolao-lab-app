@@ -37,6 +37,7 @@ import { StaffSVG, StaffNoteItem } from '../visuals/StaffSVG';
 import { QuickGuideCard } from '../ui/QuickGuideCard';
 import { TactileStepper } from '../ui/TactileStepper';
 import { BpmProgressControls } from '../ui/BpmProgressControls';
+import { BeatCompassoStrip } from '../ui/BeatCompassoStrip';
 import { DiagramZoomModal } from '../modals/DiagramZoomModal';
 
 const BPM_PRESETS = [45, 55, 65, 75, 85, 95, 110, 120];
@@ -87,8 +88,12 @@ export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
   const [readyToEvaluateBpm, setReadyToEvaluateBpm] = useState(false);
   const [bpmEvalMsg, setBpmEvalMsg] = useState<string | null>(null);
   const [activeBeat, setActiveBeat] = useState<number>(0);
-  const [activeSubIdx, setActiveSubIdx] = useState<number>(0);
+  const [activeBarIdx, setActiveBarIdx] = useState<number>(0);
+  const [isCountIn, setIsCountIn] = useState(false);
   const [activeChordIdx, setActiveChordIdx] = useState(0);
+  const [clickEnabled, setClickEnabled] = useState<boolean>(state.settings.metronomeEnabled);
+  const [guideEnabled, setGuideEnabled] = useState<boolean>(state.settings.guitarGuideEnabled);
+  const [showIntervals, setShowIntervals] = useState<boolean>(lesson.track === 'T');
   const [quizChoice, setQuizChoice] = useState<string | null>(null);
   const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null);
   const [chordZoomOpen, setChordZoomOpen] = useState(false);
@@ -97,6 +102,9 @@ export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
   const stopPractice = (markEvaluatable = false) => {
     audioEngine.stopMetronome();
     setIsPlaying(false);
+    setIsCountIn(false);
+    setActiveBeat(0);
+    setActiveBarIdx(0);
     if (markEvaluatable) setReadyToEvaluateBpm(true);
     if (rafRef.current) {
       cancelAnimationFrame(rafRef.current);
@@ -109,11 +117,12 @@ export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
     const savedTarget = state.bpmProgress?.[getBpmProgressKey(lesson.code)]?.proximoBpmSugerido;
     setBpm(savedTarget ?? lesson.patternBpm);
     setActiveChordIdx(0);
+    setShowIntervals(lesson.track === 'T');
     setQuizChoice(null);
     setFeedbackBanner(null);
     setBpmEvalMsg(null);
     setReadyToEvaluateBpm(false);
-  }, [lesson.id, lesson.code, lesson.patternBpm]);
+  }, [lesson.id, lesson.code, lesson.patternBpm, lesson.track]);
 
   useEffect(() => {
     return () => {
@@ -123,9 +132,14 @@ export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
 
   useEffect(() => {
     if (isPlaying) {
-      audioEngine.updateMetronomeConfig({ bpm, speedMultiplier: speed });
+      audioEngine.updateMetronomeConfig({
+        bpm,
+        speedMultiplier: speed,
+        metronomeEnabled: clickEnabled,
+        guitarGuideEnabled: guideEnabled,
+      });
     }
-  }, [bpm, speed, isPlaying]);
+  }, [bpm, speed, isPlaying, clickEnabled, guideEnabled]);
 
   const lessonProgress = state.lessons[lesson.id];
   const pattern = lesson.patternId ? getPatternById(lesson.patternId) : undefined;
@@ -159,8 +173,8 @@ export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
       feel: lesson.defaultFeel,
       gapClick: 'off',
       countInBars: state.settings.countInBars,
-      metronomeEnabled: state.settings.metronomeEnabled,
-      guitarGuideEnabled: state.settings.guitarGuideEnabled,
+      metronomeEnabled: clickEnabled,
+      guitarGuideEnabled: guideEnabled,
       pattern: pattern ?? null,
       activeChord: chords[0] ?? null,
       chordProvider: (barIdx) => {
@@ -173,10 +187,13 @@ export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
     const tick = () => {
       const ev = audioEngine.getActiveBeatEvent();
       if (ev) {
+        setIsCountIn(ev.isCountIn);
         setActiveBeat(ev.beatInBar);
-        setActiveSubIdx(ev.subdivisionIndex);
-        if (!ev.isCountIn && chords.length > 0) {
-          setActiveChordIdx(ev.barIndex % chords.length);
+        if (!ev.isCountIn) {
+          setActiveBarIdx(ev.barIndex);
+          if (chords.length > 0) {
+            setActiveChordIdx(ev.barIndex % chords.length);
+          }
         }
       }
       rafRef.current = requestAnimationFrame(tick);
@@ -424,18 +441,42 @@ export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
 
         {lesson.chordIds.length > 0 && (
           <div className="space-y-2 pt-1">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] font-mono text-[#9BA6B2]">
                 Diagramas da aula (toque para ouvir)
               </span>
-              <button
-                type="button"
-                onClick={() => setChordZoomOpen(true)}
-                className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg bg-[#141B24] border border-[#243040] hover:border-[#38BDF8] text-[11px] font-semibold text-[#38BDF8] cursor-pointer"
-              >
-                <Maximize2 className="w-3 h-3" aria-hidden="true" />
-                Ampliar
-              </button>
+              <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-0.5 bg-[#141B24] border border-[#243040] rounded-lg p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowIntervals(false)}
+                    aria-pressed={!showIntervals}
+                    className={`h-6 px-2 rounded text-[10px] font-bold cursor-pointer ${
+                      !showIntervals ? 'bg-[#38BDF8] text-[#0B0F14]' : 'text-[#9BA6B2]'
+                    }`}
+                  >
+                    Dedos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowIntervals(true)}
+                    aria-pressed={showIntervals}
+                    className={`h-6 px-2 rounded text-[10px] font-bold cursor-pointer ${
+                      showIntervals ? 'bg-[#38BDF8] text-[#0B0F14]' : 'text-[#9BA6B2]'
+                    }`}
+                  >
+                    Notas
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setChordZoomOpen(true)}
+                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg bg-[#141B24] border border-[#243040] hover:border-[#38BDF8] text-[11px] font-semibold text-[#38BDF8] cursor-pointer"
+                >
+                  <Maximize2 className="w-3 h-3" aria-hidden="true" />
+                  Ampliar
+                </button>
+              </div>
             </div>
             <div className="flex flex-wrap gap-3">
               {lesson.chordIds.map((cid, idx) => {
@@ -452,7 +493,7 @@ export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
                     <ChordDiagramMini
                       voicing={c}
                       size="md"
-                      showIntervals
+                      showIntervals={showIntervals}
                       onPlay={() => {
                         setActiveChordIdx(idx);
                         audioEngine.playChord(c, { durationSec: 1.8, velocity: 0.44 });
@@ -478,7 +519,7 @@ export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
                         <ChordDiagramMini
                           voicing={c}
                           fluid
-                          showIntervals
+                          showIntervals={showIntervals}
                           className="w-full max-w-[200px]"
                           onPlay={() => audioEngine.playChord(c, { durationSec: 1.8, velocity: 0.44 })}
                         />
@@ -492,51 +533,22 @@ export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
           </div>
         )}
 
-        {/* Right-hand animated visual */}
+        {/* Right-hand animated visual (both inside Missão and inside Trilha) */}
         {pattern &&
           (pattern.kind === 'fingerpick' ? (
             <FingerpickTabSVG
               pattern={pattern}
               activeChord={activeChord}
               isPlaying={isPlaying}
+              activeBarIndex={lesson.chordIds.length > 1 ? activeChordIdx : null}
             />
-          ) : insideSession && lesson.visualKind === 'strum' ? (
-            <PendulumSVG pattern={pattern} activeChord={activeChord} isPlaying={isPlaying} />
           ) : (
-            <div className="rounded-xl bg-[#141B24] border border-[#243040] p-3 space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-[#F4F1EA]">
-                  Mão direita: {pattern.name}
-                </span>
-                <span className="font-mono text-[#9BA6B2]">{pattern.timeSignature}</span>
-              </div>
-              <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
-                {pattern.steps.map((st, i) => {
-                  const active = isPlaying && activeSubIdx === i;
-                  const glyph =
-                    st.action === 'D' ? '↓' :
-                    st.action === 'U' ? '↑' :
-                    st.action === 'X' ? '✕' :
-                    st.action === 'ant' ? '↑^' :
-                    st.action === 'ghostD' ? '⇣' : '⇡';
-                  return (
-                    <div
-                      key={i}
-                      className={`rounded-lg border py-1.5 text-center font-mono ${
-                        active
-                          ? 'bg-[#FF8A00] border-[#FF8A00] text-[#0B0F14]'
-                          : st.action.startsWith('ghost')
-                            ? 'bg-[#10161F] border-dashed border-[#334155] text-[#64748B] opacity-60'
-                            : 'bg-[#10161F] border-[#243040] text-[#F4F1EA]'
-                      }`}
-                    >
-                      <div className="text-[10px] opacity-80">{st.label}</div>
-                      <div className="text-sm font-bold">{glyph}</div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+            <PendulumSVG
+              pattern={pattern}
+              activeChord={activeChord}
+              activeBarIndex={lesson.chordIds.length > 1 ? activeChordIdx : null}
+              isPlaying={isPlaying}
+            />
           ))}
 
         {/* Inline Mini-Quiz (Check-up Rápido) */}
@@ -597,15 +609,42 @@ export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
             }`}
           >
             {isPlaying ? <Square className="w-3.5 h-3.5" aria-hidden="true" /> : <Play className="w-3.5 h-3.5" aria-hidden="true" />}
-            {isPlaying ? 'Parar metrônomo' : 'Tocar missão'}
+            {isPlaying ? 'Parar Metrônomo' : `Tocar Metrônomo (${bpm} BPM)`}
           </button>
         </div>
         <p className="text-xs sm:text-sm text-[#F4F1EA]">{lesson.missionPrompt}</p>
 
         {lessonGuide && <QuickGuideCard guide={lessonGuide} />}
 
+        <BeatCompassoStrip
+          timeSignature={lesson.timeSignature}
+          isPlaying={isPlaying}
+          isCountIn={isCountIn}
+          barIndex={activeBarIdx}
+          beatInBar={activeBeat}
+          totalBarsInCycle={lesson.chordIds.length > 1 ? lesson.chordIds.length : undefined}
+          activeLabel={activeChord ? `Acorde ${activeChord.symbol}` : undefined}
+          clickEnabled={clickEnabled}
+          onToggleClick={() => {
+            setClickEnabled((prev) => {
+              const next = !prev;
+              onUpdateState((s) => ({ ...s, settings: { ...s.settings, metronomeEnabled: next } }));
+              return next;
+            });
+          }}
+          guideEnabled={guideEnabled}
+          guideLabel="Violão guia"
+          onToggleGuide={() => {
+            setGuideEnabled((prev) => {
+              const next = !prev;
+              onUpdateState((s) => ({ ...s, settings: { ...s.settings, guitarGuideEnabled: next } }));
+              return next;
+            });
+          }}
+        />
+
         <TactileStepper
-          label={`BPM da prática (pulso visual tempo ${activeBeat + 1})`}
+          label="BPM da prática"
           value={bpm}
           min={40}
           max={150}

@@ -41,6 +41,7 @@ import { ChordDiagramMini } from '../visuals/ChordDiagramMini';
 import { TactileStepper } from '../ui/TactileStepper';
 import { BpmProgressControls } from '../ui/BpmProgressControls';
 import { QuickGuideCard } from '../ui/QuickGuideCard';
+import { BeatCompassoStrip } from '../ui/BeatCompassoStrip';
 import { WarmupTwoParts } from './WarmupTwoParts';
 import { LessonBodyPanel } from './LessonBodyPanel';
 
@@ -163,12 +164,17 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
     count: number;
   } | null>(null);
   const [metroPlaying, setMetroPlaying] = useState(false);
+  const [metroCountIn, setMetroCountIn] = useState(false);
+  const [metroClickOn, setMetroClickOn] = useState<boolean>(state.settings.metronomeEnabled);
+  const [metroGuideOn, setMetroGuideOn] = useState<boolean>(state.settings.guitarGuideEnabled);
   const [readyToEvaluateBpm, setReadyToEvaluateBpm] = useState(false);
   const [bpmEvalMsg, setBpmEvalMsg] = useState<string | null>(null);
   const [bpm, setBpm] = useState(64);
   const [activeBarIdx, setActiveBarIdx] = useState(0);
   const [activeBeatInBar, setActiveBeatInBar] = useState(0);
   const [srsManualIdx, setSrsManualIdx] = useState<0 | 1>(0);
+  const [srsMode, setSrsMode] = useState<'down1' | 'down4' | 'pick'>('down4');
+  const [srsShowIntervals, setSrsShowIntervals] = useState(false);
   const [vaultStrokeMode, setVaultStrokeMode] = useState<'down1' | 'down4'>('down1');
   const [sessionDone, setSessionDone] = useState(false);
   const [cleanCount, setCleanCount] = useState(initialSnapshot?.cleanCount ?? 0);
@@ -185,6 +191,13 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
   const block = plan.blocks[Math.min(blockIdx, plan.blocks.length - 1)];
   const focusItem = block.itemId ? state.items[block.itemId] : undefined;
   const pattern = block.patternId ? getPatternById(block.patternId) : undefined;
+  const srsActivePattern: RightHandPattern = useMemo(() => {
+    if (srsMode === 'down1') return VAULT_DOWN1_PATTERN;
+    if (srsMode === 'pick') return getPatternById('pick_pima_solto') ?? VAULT_DOWN4_PATTERN;
+    return VAULT_DOWN4_PATTERN;
+  }, [srsMode]);
+  const vaultActivePattern: RightHandPattern =
+    vaultStrokeMode === 'down1' ? VAULT_DOWN1_PATTERN : VAULT_DOWN4_PATTERN;
   const chordA = block.chordPair
     ? getChordById(block.chordPair[0]) ?? getChordBySymbol(block.chordPair[0])
     : undefined;
@@ -226,6 +239,7 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
   const stopSyncedMetro = (markEvaluatable = false) => {
     audioEngine.stopMetronome();
     setMetroPlaying(false);
+    setMetroCountIn(false);
     if (markEvaluatable) setReadyToEvaluateBpm(true);
     setActiveBarIdx(0);
     setActiveBeatInBar(0);
@@ -270,8 +284,8 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
       feel: pat?.defaultFeel ?? 'straight',
       gapClick: 'off',
       countInBars: state.settings.countInBars,
-      metronomeEnabled: state.settings.metronomeEnabled,
-      guitarGuideEnabled: state.settings.guitarGuideEnabled,
+      metronomeEnabled: metroClickOn,
+      guitarGuideEnabled: metroGuideOn,
       pattern: pat,
       activeChord: chords[0] ?? null,
       chordProvider: (barIdx) => {
@@ -283,9 +297,12 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
 
     const tick = () => {
       const ev = audioEngine.getActiveBeatEvent();
-      if (ev && !ev.isCountIn) {
-        setActiveBarIdx(ev.barIndex);
+      if (ev) {
+        setMetroCountIn(ev.isCountIn);
         setActiveBeatInBar(ev.beatInBar);
+        if (!ev.isCountIn) {
+          setActiveBarIdx(ev.barIndex);
+        }
       }
       rafRef.current = requestAnimationFrame(tick);
     };
@@ -297,7 +314,7 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
       stopSyncedMetro(true);
       return;
     }
-    startAlternatingMetro(pattern ?? null);
+    startAlternatingMetro(srsActivePattern);
   };
 
   const toggleVaultMetro = () => {
@@ -305,7 +322,7 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
       stopSyncedMetro(true);
       return;
     }
-    startAlternatingMetro(vaultStrokeMode === 'down1' ? VAULT_DOWN1_PATTERN : VAULT_DOWN4_PATTERN);
+    startAlternatingMetro(vaultActivePattern);
   };
 
   const handleBlockBpmEval = (evaluation: BpmEvaluation) => {
@@ -326,13 +343,34 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
     if (metroPlaying) {
       const pat =
         block.kind === 'vault' || block.kind === 'focus'
-          ? vaultStrokeMode === 'down1'
-            ? VAULT_DOWN1_PATTERN
-            : VAULT_DOWN4_PATTERN
-          : undefined;
-      audioEngine.updateMetronomeConfig(pat ? { bpm, pattern: pat } : { bpm });
+          ? vaultActivePattern
+          : block.kind === 'srs'
+            ? srsActivePattern
+            : undefined;
+      audioEngine.updateMetronomeConfig({
+        bpm,
+        metronomeEnabled: metroClickOn,
+        guitarGuideEnabled: metroGuideOn,
+        ...(pat ? { pattern: pat, timeSignature: pat.timeSignature, feel: pat.defaultFeel } : {}),
+      });
     }
-  }, [bpm, metroPlaying, vaultStrokeMode, block.kind]);
+  }, [bpm, metroPlaying, metroClickOn, metroGuideOn, vaultActivePattern, srsActivePattern, block.kind]);
+
+  const toggleMetroClick = () => {
+    setMetroClickOn((prev) => {
+      const next = !prev;
+      onUpdateState((s) => ({ ...s, settings: { ...s.settings, metronomeEnabled: next } }));
+      return next;
+    });
+  };
+
+  const toggleMetroGuide = () => {
+    setMetroGuideOn((prev) => {
+      const next = !prev;
+      onUpdateState((s) => ({ ...s, settings: { ...s.settings, guitarGuideEnabled: next } }));
+      return next;
+    });
+  };
 
   const handleGoBlock = (idx: number, markCurrentCompleted = false) => {
     const safeIdx = Math.max(0, Math.min(plan.blocks.length - 1, idx));
@@ -564,7 +602,7 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
           />
         )}
 
-        {/* BLOCO 2: Revisão Espaçada (side-by-side Em <-> D + synced P-i-m-a bass switch + metronome) */}
+        {/* BLOCO 2: Revisão Espaçada (Dedos 1-4 por padrão + Compasso 4/4 visível + Metrônomo c/ escolha Batida/Dedilhado) */}
         {block.kind === 'srs' && chordA && (
           <div className="space-y-3" data-testid="block2-srs">
             <div className="rounded-xl bg-[#10161F] border border-[#243040] p-4 space-y-3">
@@ -574,32 +612,60 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
                     ? `Alternância em 2 compassos: ${chordA.symbol} (Comp. 1) ↔ ${chordB.symbol} (Comp. 2)`
                     : `Acorde em foco: ${chordA.symbol}`}
                 </span>
-                {chordB && chordB.id !== chordA.id && (
-                  <div className="flex items-center gap-1 bg-[#141B24] border border-[#243040] rounded-lg p-0.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex items-center gap-0.5 bg-[#141B24] border border-[#243040] rounded-lg p-0.5">
                     <button
                       type="button"
-                      onClick={() => setSrsManualIdx(0)}
-                      className={`h-7 px-2.5 rounded font-mono text-[11px] font-bold cursor-pointer ${
-                        srsActiveIdx === 0
-                          ? 'bg-[#FF8A00] text-[#0B0F14]'
+                      onClick={() => setSrsShowIntervals(false)}
+                      aria-pressed={!srsShowIntervals}
+                      className={`h-7 px-2 rounded text-[11px] font-bold cursor-pointer ${
+                        !srsShowIntervals
+                          ? 'bg-[#38BDF8] text-[#0B0F14]'
                           : 'text-[#9BA6B2] hover:text-[#F4F1EA]'
                       }`}
                     >
-                      Compasso 1 ({chordA.symbol})
+                      Dedos (1–4)
                     </button>
                     <button
                       type="button"
-                      onClick={() => setSrsManualIdx(1)}
-                      className={`h-7 px-2.5 rounded font-mono text-[11px] font-bold cursor-pointer ${
-                        srsActiveIdx === 1
-                          ? 'bg-[#FF8A00] text-[#0B0F14]'
+                      onClick={() => setSrsShowIntervals(true)}
+                      aria-pressed={srsShowIntervals}
+                      className={`h-7 px-2 rounded text-[11px] font-bold cursor-pointer ${
+                        srsShowIntervals
+                          ? 'bg-[#38BDF8] text-[#0B0F14]'
                           : 'text-[#9BA6B2] hover:text-[#F4F1EA]'
                       }`}
                     >
-                      Compasso 2 ({chordB.symbol})
+                      Notas (T/3/5)
                     </button>
                   </div>
-                )}
+                  {chordB && chordB.id !== chordA.id && (
+                    <div className="flex items-center gap-0.5 bg-[#141B24] border border-[#243040] rounded-lg p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setSrsManualIdx(0)}
+                        className={`h-7 px-2.5 rounded font-mono text-[11px] font-bold cursor-pointer ${
+                          srsActiveIdx === 0
+                            ? 'bg-[#FF8A00] text-[#0B0F14]'
+                            : 'text-[#9BA6B2] hover:text-[#F4F1EA]'
+                        }`}
+                      >
+                        Comp. 1 ({chordA.symbol})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSrsManualIdx(1)}
+                        className={`h-7 px-2.5 rounded font-mono text-[11px] font-bold cursor-pointer ${
+                          srsActiveIdx === 1
+                            ? 'bg-[#FF8A00] text-[#0B0F14]'
+                            : 'text-[#9BA6B2] hover:text-[#F4F1EA]'
+                        }`}
+                      >
+                        Comp. 2 ({chordB.symbol})
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-4">
@@ -617,7 +683,7 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
                     <ChordDiagramMini
                       voicing={chordA}
                       size="md"
-                      showIntervals
+                      showIntervals={srsShowIntervals}
                       onPlay={() => {
                         setSrsManualIdx(0);
                         audioEngine.playChord(chordA, { velocity: 0.45 });
@@ -639,7 +705,7 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
                       <ChordDiagramMini
                         voicing={chordB}
                         size="md"
-                        showIntervals
+                        showIntervals={srsShowIntervals}
                         onPlay={() => {
                           setSrsManualIdx(1);
                           audioEngine.playChord(chordB, { velocity: 0.45 });
@@ -649,79 +715,138 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
                   )}
                 </div>
 
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-col gap-2">
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => audioEngine.playChord(srsActiveChord ?? chordA, { durationSec: 2.0, velocity: 0.45 })}
+                      className="h-10 px-3.5 rounded-lg bg-[#1B2431] border border-[#FF8A00]/60 text-[#FDBA74] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Volume2 className="w-4 h-4" aria-hidden="true" />
+                      Ouvir {(srsActiveChord ?? chordA).symbol}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => audioEngine.playChordXRay(srsActiveChord ?? chordA, 0.32)}
+                      className="h-10 px-3.5 rounded-lg bg-[#1B2431] border border-[#243040] text-xs font-semibold text-[#F4F1EA] cursor-pointer"
+                    >
+                      Arpejar {(srsActiveChord ?? chordA).symbol}
+                    </button>
+                    {chordB && chordB.id !== chordA.id && (
+                      <button
+                        type="button"
+                        onClick={() => audioEngine.playChordSequence([chordA, chordB], 0.9)}
+                        className="inline-flex items-center gap-1.5 h-10 px-3 rounded-lg bg-[#141B24] border border-[#243040] text-xs text-[#F4F1EA] cursor-pointer"
+                      >
+                        <Volume2 className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
+                        Ouvir {chordA.symbol} → {chordB.symbol}
+                      </button>
+                    )}
+                  </div>
+                  <div className="text-[11px] font-mono text-[#9BA6B2]">
+                    {srsShowIntervals
+                      ? 'T = Tônica · 3M/3m = Terça · 5J = Quinta · × = abafa · ○ = solta'
+                      : '1 = Indicador · 2 = Médio · 3 = Anelar · 4 = Mindinho · × = não toca · ○ = solta'}
+                  </div>
+                </div>
+              </div>
+
+              {/* Quick Compasso + Metronome directly attached to the chords (above the fold!) */}
+              <BeatCompassoStrip
+                timeSignature={srsActivePattern.timeSignature}
+                isPlaying={metroPlaying}
+                isCountIn={metroCountIn}
+                barIndex={activeBarIdx}
+                beatInBar={activeBeatInBar}
+                totalBarsInCycle={chordB && chordB.id !== chordA.id ? 2 : 1}
+                activeLabel={srsActiveChord ? `Toque ${srsActiveChord.symbol}` : undefined}
+                clickEnabled={metroClickOn}
+                onToggleClick={toggleMetroClick}
+                guideEnabled={metroGuideOn}
+                guideLabel="Violão guia"
+                onToggleGuide={toggleMetroGuide}
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1 bg-[#141B24] border border-[#243040] rounded-lg p-1">
                   <button
                     type="button"
-                    onClick={() => audioEngine.playChord(srsActiveChord ?? chordA, { durationSec: 2.0, velocity: 0.45 })}
-                    className="h-10 px-3.5 rounded-lg bg-[#FF8A00] text-[#0B0F14] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    onClick={() => setSrsMode('down1')}
+                    className={`h-8 px-2.5 rounded-md text-xs font-bold cursor-pointer ${
+                      srsMode === 'down1'
+                        ? 'bg-[#FF8A00] text-[#0B0F14]'
+                        : 'text-[#9BA6B2] hover:text-[#F4F1EA]'
+                    }`}
                   >
-                    <Volume2 className="w-4 h-4" aria-hidden="true" />
-                    Ouvir {(srsActiveChord ?? chordA).symbol}
+                    1 descida (Tempo 1)
                   </button>
                   <button
                     type="button"
-                    onClick={() => audioEngine.playChordXRay(srsActiveChord ?? chordA, 0.32)}
-                    className="h-10 px-3.5 rounded-lg bg-[#1B2431] border border-[#243040] text-xs font-semibold text-[#F4F1EA] cursor-pointer"
+                    onClick={() => setSrsMode('down4')}
+                    className={`h-8 px-2.5 rounded-md text-xs font-bold cursor-pointer ${
+                      srsMode === 'down4'
+                        ? 'bg-[#FF8A00] text-[#0B0F14]'
+                        : 'text-[#9BA6B2] hover:text-[#F4F1EA]'
+                    }`}
                   >
-                    Arpejar {(srsActiveChord ?? chordA).symbol}
+                    4 descidas (1–2–3–4)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSrsMode('pick')}
+                    className={`h-8 px-2.5 rounded-md text-xs font-bold cursor-pointer ${
+                      srsMode === 'pick'
+                        ? 'bg-[#38BDF8] text-[#0B0F14]'
+                        : 'text-[#9BA6B2] hover:text-[#F4F1EA]'
+                    }`}
+                  >
+                    Dedilhado (P-i-m-a)
                   </button>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={toggleSrsMetro}
+                  className={`inline-flex items-center gap-2 h-10 px-4 rounded-lg text-sm font-bold cursor-pointer ${
+                    metroPlaying ? 'bg-[#F87171] text-[#0B0F14]' : 'bg-[#FF8A00] text-[#0B0F14]'
+                  }`}
+                >
+                  {metroPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                  {metroPlaying ? 'Parar Metrônomo' : `Tocar Metrônomo (${bpm} BPM)`}
+                </button>
               </div>
             </div>
 
-            {pattern && (
-              <>
-                <PendulumSVG
-                  pattern={pattern}
-                  activeChord={srsActiveChord}
-                  activeBarIndex={chordB && chordB.id !== chordA.id ? srsActiveIdx : null}
-                  isPlaying={metroPlaying}
-                />
-                <TactileStepper
-                  label="BPM da Revisão"
-                  value={bpm}
-                  min={40}
-                  max={140}
-                  step={1}
-                  bigStep={5}
-                  hugeStep={10}
-                  unit="BPM"
-                  presets={[48, 56, 64, 72, 84, 96]}
-                  onChange={setBpm}
-                />
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={toggleSrsMetro}
-                    className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-[#FF8A00] text-[#0B0F14] text-sm font-bold cursor-pointer"
-                  >
-                    {metroPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                    {metroPlaying ? 'Parar Metrônomo' : `Tocar Metrônomo (${bpm} BPM)`}
-                  </button>
-                  {chordB && chordB.id !== chordA.id && (
-                    <button
-                      type="button"
-                      onClick={() => audioEngine.playChordSequence([chordA, chordB], 0.9)}
-                      className="inline-flex items-center gap-1.5 h-10 px-3 rounded-lg bg-[#10161F] border border-[#243040] text-xs text-[#F4F1EA] cursor-pointer"
-                    >
-                      <Volume2 className="w-3.5 h-3.5 text-[#FF8A00]" aria-hidden="true" />
-                      Ouvir {chordA.symbol} → {chordB.symbol}
-                    </button>
-                  )}
-                </div>
+            <PendulumSVG
+              pattern={srsActivePattern}
+              activeChord={srsActiveChord}
+              activeBarIndex={chordB && chordB.id !== chordA.id ? srsActiveIdx : null}
+              isPlaying={metroPlaying}
+            />
 
-                <BpmProgressControls
-                  entry={blockBpmEntry}
-                  currentBpm={bpm}
-                  defaultTargetBpm={pattern.defaultBpm}
-                  onEvaluate={handleBlockBpmEval}
-                  highlightReady={readyToEvaluateBpm}
-                  lastMessage={bpmEvalMsg}
-                />
-              </>
-            )}
+            <TactileStepper
+              label="BPM da Revisão"
+              value={bpm}
+              min={40}
+              max={140}
+              step={1}
+              bigStep={5}
+              hugeStep={10}
+              unit="BPM"
+              presets={[48, 56, 64, 72, 84, 96]}
+              onChange={setBpm}
+            />
 
-            <QuickGuideCard guide={getBlock2SrsQuickGuide(chordA, chordB, pattern)} />
+            <BpmProgressControls
+              entry={blockBpmEntry}
+              currentBpm={bpm}
+              defaultTargetBpm={srsActivePattern.defaultBpm}
+              onEvaluate={handleBlockBpmEval}
+              highlightReady={readyToEvaluateBpm}
+              lastMessage={bpmEvalMsg}
+            />
+
+            <QuickGuideCard guide={getBlock2SrsQuickGuide(chordA, chordB, srsActivePattern)} />
           </div>
         )}
 
@@ -989,6 +1114,28 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
                   </button>
                 ))}
               </div>
+
+              <BeatCompassoStrip
+                timeSignature="4/4"
+                isPlaying={metroPlaying}
+                isCountIn={metroCountIn}
+                barIndex={activeBarIdx}
+                beatInBar={activeBeatInBar}
+                totalBarsInCycle={chordA && chordB ? 2 : 1}
+                activeLabel={vaultCurrentChord ? `Toque ${vaultCurrentChord.symbol}` : undefined}
+                clickEnabled={metroClickOn}
+                onToggleClick={toggleMetroClick}
+                guideEnabled={metroGuideOn}
+                guideLabel="Violão guia"
+                onToggleGuide={toggleMetroGuide}
+              />
+
+              <PendulumSVG
+                pattern={vaultActivePattern}
+                activeChord={vaultCurrentChord}
+                activeBarIndex={chordA && chordB ? activeBarIdx % 2 : null}
+                isPlaying={metroPlaying}
+              />
 
               <TactileStepper
                 label="BPM da Troca"

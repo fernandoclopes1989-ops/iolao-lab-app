@@ -393,6 +393,8 @@ test('Mission builder (15/25/40 min) and legacy session builder produce exact bl
 
   // Conceptual theory lesson (T01) in Bloco 3 must NOT display "Meta XX BPM"
   const m25 = buildMissionPlan(state, 25, '2026-12-01');
+  assert.notEqual(m25.blocks[1].patternId, 'pick_pima_solto');
+  assert.equal(m25.blocks[1].patternId, 'strum_pendulo');
   assert.doesNotMatch(m25.blocks[2].description, /BPM/i);
   assert.match(m25.blocks[2].description, /Teoria/i);
   assert.match(m25.blocks[0].description, /7–9/);

@@ -112,7 +112,9 @@ const StrumPendulumInner: React.FC<{
       ) : (
         <svg
           viewBox={`0 0 ${svgW} ${svgH}`}
-          className="w-full h-auto block select-none"
+          className={`w-full h-auto block mx-auto select-none ${
+            count <= 4 ? 'max-w-xl' : count <= 6 ? 'max-w-2xl' : 'max-w-3xl'
+          }`}
           role="img"
           aria-label={`Padrão rítmico ${pattern.name}`}
         >

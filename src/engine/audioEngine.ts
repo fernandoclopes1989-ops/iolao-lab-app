@@ -32,6 +32,15 @@ export interface MetronomeConfig {
   pattern?: RightHandPattern | null;
   activeChord?: ChordVoicing | null;
   chordProvider?: (barIndex: number) => ChordVoicing | null;
+  stepSoundProvider?: (evt: {
+    barIndex: number;
+    beatInBar: number;
+    stepIndex: number;
+    audioTime: number;
+    durationSec: number;
+    isCountIn: boolean;
+    isMainBeat: boolean;
+  }) => void;
   subdivisionsPerBeat?: number; // 2 for eighths, 1 for quarters/6-8 eighths
 }
 
@@ -627,13 +636,13 @@ class GuitarAudioEngine {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'triangle';
-    const freq = accent ? 1320 : isOffbeat ? 660 : 900;
+    const freq = accent ? 1480 : isOffbeat ? 720 : 980;
     osc.frequency.setValueAtTime(freq, t);
-    osc.frequency.exponentialRampToValueAtTime(freq * 0.52, t + 0.03);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.52, t + 0.032);
 
-    const peak = accent ? 0.3 : isOffbeat ? 0.12 : 0.2;
+    const peak = accent ? 0.44 : isOffbeat ? 0.16 : 0.3;
     gain.gain.setValueAtTime(peak, t);
-    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.034);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.042);
 
     osc.connect(gain);
     gain.connect(this.compressor);
@@ -918,11 +927,24 @@ class GuitarAudioEngine {
       if (cfg.timeSignature === '6/8') {
         this.playClick(stepIdx === 0, audioTime, false, stepIdx !== 0 && stepIdx !== 3);
       } else if (isMainBeat) {
-        this.playClick(beatInBar === 0, audioTime, false, isCountIn);
+        // Keep count-in clicks clearly audible (same level as regular beats, accent on tempo 1)
+        this.playClick(beatInBar === 0, audioTime, false, false);
       }
     }
 
-    if (cfg.guitarGuideEnabled && !isCountIn) {
+    if (cfg.stepSoundProvider) {
+      cfg.stepSoundProvider({
+        barIndex: this.currentBarIndex,
+        beatInBar,
+        stepIndex: stepIdx,
+        audioTime,
+        durationSec,
+        isCountIn,
+        isMainBeat,
+      });
+    }
+
+    if (cfg.guitarGuideEnabled && !isCountIn && !cfg.stepSoundProvider) {
       const chord = cfg.chordProvider ? cfg.chordProvider(this.currentBarIndex) : cfg.activeChord;
       if (chord && pattern) {
         if (pattern.kind === 'fingerpick' && pattern.pickSequence && pattern.pickSequence.length > 0) {

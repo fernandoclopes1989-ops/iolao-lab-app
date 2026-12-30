@@ -16,6 +16,7 @@ import { audioEngine } from '../../engine/audioEngine';
 import { PendulumSVG } from '../visuals/PendulumSVG';
 import { TactileStepper } from '../ui/TactileStepper';
 import { QuickGuideCard } from '../ui/QuickGuideCard';
+import { BeatCompassoStrip } from '../ui/BeatCompassoStrip';
 
 interface WarmupTwoPartsProps {
   state: StorageState;
@@ -139,12 +140,24 @@ export const WarmupTwoParts: React.FC<WarmupTwoPartsProps> = ({
 
   const [part1Bpm, setPart1Bpm] = useState(64);
   const [part1Running, setPart1Running] = useState(false);
+  const [part1ClickOn, setPart1ClickOn] = useState(true);
+  const [part1NoteOn, setPart1NoteOn] = useState(true);
+  const [part1Beat, setPart1Beat] = useState(0);
+  const [part1Bar, setPart1Bar] = useState(0);
+  const [part1CountIn, setPart1CountIn] = useState(false);
   const [activeStretchIdx, setActiveStretchIdx] = useState(-1);
   const timerRef = useRef<number | null>(null);
+  const raf1Ref = useRef<number | null>(null);
 
   const [part2Mode, setPart2Mode] = useState<'downs' | 'full'>('downs');
   const [part2Bpm, setPart2Bpm] = useState(64);
   const [part2Running, setPart2Running] = useState(false);
+  const [part2ClickOn, setPart2ClickOn] = useState(true);
+  const [part2ChucOn, setPart2ChucOn] = useState(true);
+  const [part2Beat, setPart2Beat] = useState(0);
+  const [part2Bar, setPart2Bar] = useState(0);
+  const [part2CountIn, setPart2CountIn] = useState(false);
+  const raf2Ref = useRef<number | null>(null);
   const [inlineFeedback, setInlineFeedback] = useState<{
     kind: 'clean' | 'tight';
     messagePt: string;
@@ -173,106 +186,217 @@ export const WarmupTwoParts: React.FC<WarmupTwoPartsProps> = ({
       window.clearInterval(timerRef.current);
       timerRef.current = null;
     }
+    if (raf1Ref.current !== null) {
+      cancelAnimationFrame(raf1Ref.current);
+      raf1Ref.current = null;
+    }
+    if (part1Running) {
+      audioEngine.stopMetronome();
+    }
     setPart1Running(false);
+    setPart1Beat(0);
+    setPart1Bar(0);
+    setPart1CountIn(false);
     setActiveStretchIdx(-1);
+  };
+
+  const stopPart2 = () => {
+    if (raf2Ref.current !== null) {
+      cancelAnimationFrame(raf2Ref.current);
+      raf2Ref.current = null;
+    }
+    audioEngine.stopMetronome();
+    setPart2Running(false);
+    setPart2Beat(0);
+    setPart2Bar(0);
+    setPart2CountIn(false);
   };
 
   useEffect(() => {
     return () => {
       if (timerRef.current !== null) window.clearInterval(timerRef.current);
+      if (raf1Ref.current !== null) cancelAnimationFrame(raf1Ref.current);
+      if (raf2Ref.current !== null) cancelAnimationFrame(raf2Ref.current);
       audioEngine.stopMetronome();
     };
   }, []);
 
+  // Keep live refs for Web Audio stepSoundProvider closures
+  const part1NoteOnRef = useRef(part1NoteOn);
+  part1NoteOnRef.current = part1NoteOn;
+  const stepsRef = useRef(steps);
+  stepsRef.current = steps;
+  const part2ChucOnRef = useRef(part2ChucOn);
+  part2ChucOnRef.current = part2ChucOn;
+  const part2PatternRef = useRef(part2Pattern);
+  part2PatternRef.current = part2Pattern;
+
+  useEffect(() => {
+    if (part1Running) {
+      audioEngine.updateMetronomeConfig({
+        bpm: part1Bpm,
+        metronomeEnabled: part1ClickOn,
+      });
+    }
+  }, [part1Bpm, part1ClickOn, part1Running]);
+
   useEffect(() => {
     if (part2Running) {
-      audioEngine.updateMetronomeConfig({ bpm: part2Bpm, pattern: part2Pattern });
+      audioEngine.updateMetronomeConfig({
+        bpm: part2Bpm,
+        pattern: part2Pattern,
+        metronomeEnabled: part2ClickOn,
+      });
     }
-  }, [part2Bpm, part2Mode, part2Running, part2Pattern]);
+  }, [part2Bpm, part2Mode, part2ClickOn, part2Running, part2Pattern]);
 
   const playExampleOnce = () => {
     stopPart1();
-    audioEngine.stopMetronome();
-    setPart2Running(false);
-    audioEngine.unlock();
+    stopPart2();
+    const ctx = audioEngine.unlock();
+    if (!ctx) return;
 
-    const intervalMs = Math.round((60 / Math.max(40, part1Bpm)) * 1000);
+    const beatSec = 60 / Math.max(40, part1Bpm);
+    const intervalMs = Math.round(beatSec * 1000);
+    const t0 = ctx.currentTime + 0.03;
+
+    steps.forEach((step, idx) => {
+      const t = t0 + idx * beatSec;
+      if (part1ClickOn) {
+        audioEngine.playClick(idx % 4 === 0, t, false, false);
+      }
+      if (part1NoteOn) {
+        const midi = 55 + step.fret; // 3ª corda Sol (G3 = MIDI 55)
+        audioEngine.playNote(midi, t, Math.max(0.35, beatSec * 0.85), 0.56, {
+          stringKey: 'warmup_g3',
+        });
+      }
+    });
+
     let idx = 0;
-
-    const trigger = () => {
-      const step = steps[idx];
-      if (!step) return;
-      setActiveStretchIdx(idx);
-      const midi = 55 + step.fret; // 3ª corda Sol (G3 = MIDI 55)
-      audioEngine.playNote(midi, undefined, Math.max(0.35, intervalMs / 1000 * 0.85), 0.56, {
-        stringKey: 'warmup_g3',
-      });
-    };
-
-    trigger();
+    setActiveStretchIdx(0);
+    setPart1Beat(0);
+    setPart1Bar(0);
     const id = window.setInterval(() => {
       idx += 1;
       if (idx >= steps.length) {
         window.clearInterval(id);
         timerRef.current = null;
         setActiveStretchIdx(-1);
+        setPart1Beat(0);
+        setPart1Bar(0);
         return;
       }
-      trigger();
+      setActiveStretchIdx(idx);
+      setPart1Beat(idx % 4);
+      setPart1Bar(Math.floor(idx / 4));
     }, intervalMs);
     timerRef.current = id;
   };
 
   const togglePart1Loop = () => {
     if (part1Running) {
-      stopPart1();
+      audioEngine.stopMetronome();
+      if (raf1Ref.current !== null) {
+        cancelAnimationFrame(raf1Ref.current);
+        raf1Ref.current = null;
+      }
+      setPart1Running(false);
+      setPart1Beat(0);
+      setPart1Bar(0);
+      setPart1CountIn(false);
+      setActiveStretchIdx(-1);
       return;
     }
-    stopPart1();
-    audioEngine.stopMetronome();
-    setPart2Running(false);
-    audioEngine.unlock();
+    if (timerRef.current !== null) {
+      window.clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    stopPart2();
 
-    const intervalMs = Math.round((60 / Math.max(40, part1Bpm)) * 1000);
-    let idx = 0;
+    audioEngine.startMetronome({
+      bpm: part1Bpm,
+      timeSignature: '4/4',
+      feel: 'straight',
+      gapClick: 'off',
+      countInBars: state?.settings?.countInBars ?? 1,
+      metronomeEnabled: part1ClickOn,
+      guitarGuideEnabled: false,
+      subdivisionsPerBeat: 1,
+      pattern: null,
+      activeChord: null,
+      stepSoundProvider: ({ barIndex, beatInBar, audioTime, durationSec, isCountIn }) => {
+        if (isCountIn || !part1NoteOnRef.current) return;
+        const list = stepsRef.current;
+        const stepIdx = (barIndex * 4 + beatInBar) % Math.max(1, list.length);
+        const step = list[stepIdx];
+        if (!step) return;
+        const midi = 55 + step.fret;
+        audioEngine.playNote(midi, audioTime, Math.max(0.35, durationSec * 0.85), 0.56, {
+          stringKey: 'warmup_g3',
+        });
+      },
+    });
     setPart1Running(true);
 
-    const trigger = () => {
-      const step = steps[idx % steps.length];
-      if (!step) return;
-      setActiveStretchIdx(idx % steps.length);
-      const midi = 55 + step.fret;
-      audioEngine.playNote(midi, undefined, Math.max(0.35, intervalMs / 1000 * 0.85), 0.54, {
-        stringKey: 'warmup_g3',
-      });
+    const tick = () => {
+      const ev = audioEngine.getActiveBeatEvent();
+      if (ev) {
+        setPart1CountIn(ev.isCountIn);
+        setPart1Beat(ev.beatInBar);
+        setPart1Bar(ev.barIndex);
+        if (ev.isCountIn) {
+          setActiveStretchIdx(-1);
+        } else {
+          const listLen = Math.max(1, stepsRef.current.length);
+          setActiveStretchIdx((ev.barIndex * 4 + ev.beatInBar) % listLen);
+        }
+      }
+      raf1Ref.current = requestAnimationFrame(tick);
     };
-
-    trigger();
-    timerRef.current = window.setInterval(() => {
-      idx += 1;
-      trigger();
-    }, intervalMs);
+    raf1Ref.current = requestAnimationFrame(tick);
   };
 
   const togglePart2Metro = () => {
     if (part2Running) {
-      audioEngine.stopMetronome();
-      setPart2Running(false);
+      stopPart2();
       return;
     }
     stopPart1();
+    audioEngine.stopMetronome();
     audioEngine.startMetronome({
       bpm: part2Bpm,
       timeSignature: '4/4',
       feel: 'straight',
       gapClick: 'off',
       countInBars: state?.settings?.countInBars ?? 1,
-      metronomeEnabled: true,
+      metronomeEnabled: part2ClickOn,
       guitarGuideEnabled: false,
       pattern: part2Pattern,
       activeChord: null,
+      stepSoundProvider: ({ stepIndex, audioTime, isCountIn }) => {
+        if (isCountIn || !part2ChucOnRef.current) return;
+        const stepDef = part2PatternRef.current.steps[stepIndex];
+        if (!stepDef) return;
+        if (stepDef.action === 'D') {
+          audioEngine.playPercussiveMute(audioTime, stepDef.accent ? 0.42 : 0.3);
+        } else if (stepDef.action === 'U') {
+          audioEngine.playReggaeMuted(audioTime, 0.24);
+        }
+      },
     });
     setPart2Running(true);
+
+    const tick = () => {
+      const ev = audioEngine.getActiveBeatEvent();
+      if (ev) {
+        setPart2CountIn(ev.isCountIn);
+        setPart2Beat(ev.beatInBar);
+        setPart2Bar(ev.barIndex);
+      }
+      raf2Ref.current = requestAnimationFrame(tick);
+    };
+    raf2Ref.current = requestAnimationFrame(tick);
   };
 
   const activeStep = activeStretchIdx >= 0 ? steps[activeStretchIdx] : null;
@@ -472,6 +596,21 @@ export const WarmupTwoParts: React.FC<WarmupTwoPartsProps> = ({
           })}
         </div>
 
+        <BeatCompassoStrip
+          timeSignature="4/4"
+          isPlaying={part1Running}
+          isCountIn={part1CountIn}
+          barIndex={part1Bar}
+          beatInBar={part1Beat}
+          totalBarsInCycle={patternId === '1-2-3-4' ? 2 : 1}
+          activeLabel={activeStep ? `Casa ${activeStep.fret} (d${activeStep.finger})` : `3ª corda · ${region.label}`}
+          clickEnabled={part1ClickOn}
+          onToggleClick={() => setPart1ClickOn((v) => !v)}
+          guideEnabled={part1NoteOn}
+          guideLabel="Nota guia"
+          onToggleGuide={() => setPart1NoteOn((v) => !v)}
+        />
+
         <TactileStepper
           label="BPM Parte 1"
           value={part1Bpm}
@@ -497,10 +636,12 @@ export const WarmupTwoParts: React.FC<WarmupTwoPartsProps> = ({
           <button
             type="button"
             onClick={togglePart1Loop}
-            className="h-10 px-4 rounded-lg bg-[#FF8A00] text-[#0B0F14] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            className={`h-10 px-4 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+              part1Running ? 'bg-[#F87171] text-[#0B0F14]' : 'bg-[#FF8A00] text-[#0B0F14]'
+            }`}
           >
             {part1Running ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-            {part1Running ? 'Parar Parte 1' : `Tocar em loop (${part1Bpm} BPM)`}
+            {part1Running ? 'Parar Metrônomo + Parte 1' : `Tocar com Metrônomo (${part1Bpm} BPM)`}
           </button>
         </div>
 
@@ -669,6 +810,20 @@ export const WarmupTwoParts: React.FC<WarmupTwoPartsProps> = ({
           frente, esse mesmo vai-e-vem continua (só que alguns golpes passam no ar).
         </p>
 
+        <BeatCompassoStrip
+          timeSignature="4/4"
+          isPlaying={part2Running}
+          isCountIn={part2CountIn}
+          barIndex={part2Bar}
+          beatInBar={part2Beat}
+          activeLabel={part2Mode === 'downs' ? 'Só descidas' : 'Vai-e-vem'}
+          clickEnabled={part2ClickOn}
+          onToggleClick={() => setPart2ClickOn((v) => !v)}
+          guideEnabled={part2ChucOn}
+          guideLabel="Chuc-chuc"
+          onToggleGuide={() => setPart2ChucOn((v) => !v)}
+        />
+
         <PendulumSVG pattern={part2Pattern} isPlaying={part2Running} />
 
         <TactileStepper
@@ -687,7 +842,9 @@ export const WarmupTwoParts: React.FC<WarmupTwoPartsProps> = ({
         <button
           type="button"
           onClick={togglePart2Metro}
-          className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-[#FF8A00] text-[#0B0F14] text-sm font-bold cursor-pointer"
+          className={`inline-flex items-center gap-2 h-10 px-4 rounded-lg text-sm font-bold cursor-pointer ${
+            part2Running ? 'bg-[#F87171] text-[#0B0F14]' : 'bg-[#FF8A00] text-[#0B0F14]'
+          }`}
         >
           {part2Running ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
           {part2Running ? 'Parar Metrônomo' : `Tocar Metrônomo (${part2Bpm} BPM)`}

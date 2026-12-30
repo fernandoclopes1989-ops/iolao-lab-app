@@ -221,16 +221,31 @@ export function getBlock2SrsQuickGuide(
       maoEsquerda: `Alterne ${symA} (1º compasso) → ${symB} (2º compasso) segurando o acorde inteiro.`,
     };
   }
+  const isDown1 = pattern?.id === 'srs_down1' || pattern?.id === 'vault_down1';
+  if (isDown1) {
+    return {
+      maoEsquerda: `Segure ${symA} no Compasso 1 e troque para ${symB} no Compasso 2 (use os tempos 2–4 para preparar os dedos).`,
+      maoDireitaDirecao: '↓ Para baixo 1 vez no Tempo 1 de cada compasso; descanse/troque nos tempos 2, 3 e 4.',
+      mapaDeTempos: [
+        { beat: 'T1', direction: '↓ Baixo', action: 'TOCA', detail: symA },
+        { beat: 'T2', direction: '↓ No ar', action: 'NO AR', detail: 'deixe soar' },
+        { beat: 'T3', direction: '↓ No ar', action: 'NO AR', detail: 'solte leve' },
+        { beat: 'T4', direction: '↓ No ar', action: 'NO AR', detail: `monte ${symB}` },
+      ],
+      comoSaberSeAcertou: `O Tempo 1 de ${symA} e de ${symB} entra exatamente junto com o clique forte do metrônomo.`,
+      legendaLimpa: true,
+    };
+  }
   return {
-    maoEsquerda: `Segure ${symA} inteiro no compasso 1 e troque para ${symB} inteiro no compasso 2 (perto do traste).`,
-    maoDireitaDirecao: '↓ Para baixo uma vez por tempo (ou dedilhado P ↓ · i/m/a ↑ se preferir).',
+    maoEsquerda: `Segure ${symA} inteiro no Compasso 1 (4 tempos) e troque para ${symB} inteiro no Compasso 2 (4 tempos).`,
+    maoDireitaDirecao: '↓ Para baixo 1 vez em cada clique do metrônomo (4 descidas constantes por acorde).',
     mapaDeTempos: [
-      { beat: 'T1', direction: '↓ Baixo', action: 'TOCA', detail: symA },
-      { beat: 'T2', direction: '↓ Baixo', action: 'TOCA', detail: symA },
-      { beat: 'T3', direction: '↓ Baixo', action: 'TOCA', detail: symB },
-      { beat: 'T4', direction: '↓ Baixo', action: 'TOCA', detail: symB },
+      { beat: 'T1 (forte)', direction: '↓ Baixo', action: 'TOCA', detail: `${symA} / ${symB}` },
+      { beat: 'T2', direction: '↓ Baixo', action: 'TOCA', detail: 'segure' },
+      { beat: 'T3', direction: '↓ Baixo', action: 'TOCA', detail: 'segure' },
+      { beat: 'T4', direction: '↓ Baixo', action: 'TOCA', detail: 'prepare troca' },
     ],
-    comoSaberSeAcertou: `Todas as cordas de ${symA} e ${symB} soam limpas sem zumbido nem pausa na troca.`,
+    comoSaberSeAcertou: `Todas as cordas válidas de ${symA} e ${symB} soam limpas sem pausa entre o Tempo 4 e o Tempo 1.`,
     legendaLimpa: true,
   };
 }
