@@ -5,8 +5,9 @@ import {
   ChevronDown,
   ExternalLink,
   Maximize2,
+  Pause,
   Play,
-  Square,
+  RotateCcw,
   Star,
   Volume2,
 } from 'lucide-react';
@@ -41,6 +42,14 @@ import { BeatCompassoStrip } from '../ui/BeatCompassoStrip';
 import { DiagramZoomModal } from '../modals/DiagramZoomModal';
 
 const BPM_PRESETS = [45, 55, 65, 75, 85, 95, 110, 120];
+const VOLUME_OPTIONS = [70, 100, 130, 160] as const;
+type BackingStyle = 'groove_pop' | 'groove_balada' | 'groove_bossa' | 'click';
+const GROOVE_OPTIONS: Array<{ id: BackingStyle; label: string }> = [
+  { id: 'groove_pop', label: 'Pop/Rock' },
+  { id: 'groove_balada', label: 'Balada' },
+  { id: 'groove_bossa', label: 'MPB' },
+  { id: 'click', label: 'Só Clique' },
+];
 
 interface LessonBodyPanelProps {
   lesson: Lesson6Block;
@@ -85,6 +94,7 @@ export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
 
   const [bpm, setBpm] = useState<number>(bpmEntry?.proximoBpmSugerido ?? lesson.patternBpm);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
   const [readyToEvaluateBpm, setReadyToEvaluateBpm] = useState(false);
   const [bpmEvalMsg, setBpmEvalMsg] = useState<string | null>(null);
   const [activeBeat, setActiveBeat] = useState<number>(0);
@@ -93,6 +103,9 @@ export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
   const [activeChordIdx, setActiveChordIdx] = useState(0);
   const [clickEnabled, setClickEnabled] = useState<boolean>(state.settings.metronomeEnabled);
   const [guideEnabled, setGuideEnabled] = useState<boolean>(state.settings.guitarGuideEnabled);
+  const [backingStyle, setBackingStyle] = useState<BackingStyle>('groove_pop');
+  const [backingEnabled, setBackingEnabled] = useState<boolean>(true);
+  const [volumePct, setVolumePct] = useState<number>(() => audioEngine.getVolumeBoostPct());
   const [showIntervals, setShowIntervals] = useState<boolean>(lesson.track === 'T');
   const [quizChoice, setQuizChoice] = useState<string | null>(null);
   const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null);
@@ -102,6 +115,7 @@ export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
   const stopPractice = (markEvaluatable = false) => {
     audioEngine.stopMetronome();
     setIsPlaying(false);
+    setIsPaused(false);
     setIsCountIn(false);
     setActiveBeat(0);
     setActiveBarIdx(0);
@@ -131,18 +145,25 @@ export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
   }, []);
 
   useEffect(() => {
-    if (isPlaying) {
+    if (isPlaying || isPaused) {
       audioEngine.updateMetronomeConfig({
         bpm,
         speedMultiplier: speed,
         metronomeEnabled: clickEnabled,
         guitarGuideEnabled: guideEnabled,
+        backingStyle,
+        backingEnabled,
       });
     }
-  }, [bpm, speed, isPlaying, clickEnabled, guideEnabled]);
+  }, [bpm, speed, isPlaying, isPaused, clickEnabled, guideEnabled, backingStyle, backingEnabled]);
 
   const lessonProgress = state.lessons[lesson.id];
   const pattern = lesson.patternId ? getPatternById(lesson.patternId) : undefined;
+  const shouldShowRightHandVisual =
+    Boolean(pattern) &&
+    (lesson.visualKind === 'strum' ||
+      lesson.visualKind === 'fingerpick' ||
+      lesson.track === 'V');
   const activeChord = getChordById(lesson.chordIds[activeChordIdx] ?? lesson.chordIds[0]);
   const lessonGuide = getLessonQuickGuide(lesson);
 
@@ -159,31 +180,8 @@ export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
     return [60, 62, 64, 65, 67].map((midi, idx) => ({ midi, slot: idx }));
   }, [lesson]);
 
-  const toggleMetronome = () => {
-    if (isPlaying) {
-      stopPractice(true);
-      return;
-    }
-    setReadyToEvaluateBpm(false);
-    const chords = lesson.chordIds.map((id) => getChordById(id)).filter(Boolean);
-    audioEngine.startMetronome({
-      bpm,
-      speedMultiplier: speed,
-      timeSignature: lesson.timeSignature,
-      feel: lesson.defaultFeel,
-      gapClick: 'off',
-      countInBars: state.settings.countInBars,
-      metronomeEnabled: clickEnabled,
-      guitarGuideEnabled: guideEnabled,
-      pattern: pattern ?? null,
-      activeChord: chords[0] ?? null,
-      chordProvider: (barIdx) => {
-        const c = chords[barIdx % Math.max(1, chords.length)];
-        return c ?? null;
-      },
-    });
-    setIsPlaying(true);
-
+  const startLessonRaf = (chords: Array<NonNullable<ReturnType<typeof getChordById>>>) => {
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
     const tick = () => {
       const ev = audioEngine.getActiveBeatEvent();
       if (ev) {
@@ -199,6 +197,57 @@ export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
       rafRef.current = requestAnimationFrame(tick);
     };
     rafRef.current = requestAnimationFrame(tick);
+  };
+
+  const toggleMetronome = () => {
+    const chords = lesson.chordIds
+      .map((id) => getChordById(id))
+      .filter((c): c is NonNullable<typeof c> => Boolean(c));
+    if (isPlaying) {
+      audioEngine.pauseMetronome();
+      if (rafRef.current) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      setIsPlaying(false);
+      setIsPaused(true);
+      setReadyToEvaluateBpm(true);
+      return;
+    }
+    if (isPaused) {
+      audioEngine.resumeMetronome();
+      setIsPaused(false);
+      setIsPlaying(true);
+      startLessonRaf(chords);
+      return;
+    }
+    setReadyToEvaluateBpm(false);
+    audioEngine.startMetronome({
+      bpm,
+      speedMultiplier: speed,
+      timeSignature: lesson.timeSignature,
+      feel: lesson.defaultFeel,
+      gapClick: 'off',
+      countInBars: state.settings.countInBars,
+      metronomeEnabled: clickEnabled,
+      guitarGuideEnabled: guideEnabled,
+      backingStyle,
+      backingEnabled,
+      pattern: shouldShowRightHandVisual ? (pattern ?? null) : null,
+      activeChord: chords[0] ?? null,
+      chordProvider: (barIdx) => {
+        const c = chords[barIdx % Math.max(1, chords.length)];
+        return c ?? null;
+      },
+    });
+    setIsPlaying(true);
+    setIsPaused(false);
+    startLessonRaf(chords);
+  };
+
+  const handleVolumeChange = (pct: number) => {
+    setVolumePct(pct);
+    audioEngine.setVolumeBoostPct(pct);
   };
 
   const playAudioExample = (ex: AudioCompareExample) => {
@@ -372,15 +421,19 @@ export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
         </p>
       </div>
 
-      {/* BLOCK 2: Para que serve */}
-      <div>
-        <div className="text-[11px] font-bold uppercase tracking-wider text-[#38BDF8]">
-          2. Para Que Serve
-        </div>
-        <p className="text-xs sm:text-sm text-[#9BA6B2] mt-1 leading-relaxed">
+      {/* BLOCK 2: Para que serve (collapsed by default to keep lesson focused) */}
+      <details className="rounded-xl bg-[#141B24]/70 border border-[#243040] px-3.5 py-2.5 group">
+        <summary className="flex items-center justify-between text-xs font-bold text-[#38BDF8] cursor-pointer list-none">
+          <span>2. Para Que Serve — Ver explicação</span>
+          <ChevronDown
+            className="w-4 h-4 transition-transform group-open:rotate-180 shrink-0"
+            aria-hidden="true"
+          />
+        </summary>
+        <p className="text-xs sm:text-sm text-[#9BA6B2] mt-2 pt-2 border-t border-[#243040] leading-relaxed">
           {lesson.whyItMatters}
         </p>
-      </div>
+      </details>
 
       {/* BLOCK 3: Ouça e Compare */}
       <div className="space-y-2">
@@ -421,19 +474,25 @@ export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
 
       {/* BLOCK 4: O que fazer com as mãos + visual + mini-quiz inline */}
       <div className="space-y-3">
-        <div className="text-[11px] font-bold uppercase tracking-wider text-[#C084FC]">
-          4. O Que Fazer com as Mãos (1–2–3)
-        </div>
-        <ol className="space-y-1.5 text-xs sm:text-sm text-[#F4F1EA]">
-          {lesson.steps123.map((st, idx) => (
-            <li key={idx} className="flex items-start gap-2">
-              <span className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-[#C084FC]/20 text-[#E9D5FF] font-mono text-xs font-bold shrink-0 mt-0.5">
-                {idx + 1}
-              </span>
-              <span className="leading-relaxed">{st}</span>
-            </li>
-          ))}
-        </ol>
+        <details className="rounded-xl bg-[#141B24]/70 border border-[#243040] px-3.5 py-2.5 group">
+          <summary className="flex items-center justify-between text-xs font-bold text-[#C084FC] cursor-pointer list-none">
+            <span>4. O Que Fazer com as Mãos — Ver passo a passo ({lesson.steps123.length} passos)</span>
+            <ChevronDown
+              className="w-4 h-4 transition-transform group-open:rotate-180 shrink-0"
+              aria-hidden="true"
+            />
+          </summary>
+          <ol className="space-y-1.5 text-xs sm:text-sm text-[#F4F1EA] mt-2.5 pt-2.5 border-t border-[#243040]">
+            {lesson.steps123.map((st, idx) => (
+              <li key={idx} className="flex items-start gap-2">
+                <span className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-[#C084FC]/20 text-[#E9D5FF] font-mono text-xs font-bold shrink-0 mt-0.5">
+                  {idx + 1}
+                </span>
+                <span className="leading-relaxed">{st}</span>
+              </li>
+            ))}
+          </ol>
+        </details>
 
         {lesson.visualKind === 'staff' && staffNotes.length > 0 && (
           <StaffSVG notes={staffNotes} title={`Pentagrama · ${lesson.title}`} showNoteGuide compact />
@@ -533,8 +592,9 @@ export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
           </div>
         )}
 
-        {/* Right-hand animated visual (both inside Missão and inside Trilha) */}
-        {pattern &&
+        {/* Right-hand animated visual (hidden on conceptual theory lessons like T01) */}
+        {shouldShowRightHandVisual &&
+          pattern &&
           (pattern.kind === 'fingerpick' ? (
             <FingerpickTabSVG
               pattern={pattern}
@@ -601,18 +661,91 @@ export const LessonBodyPanel: React.FC<LessonBodyPanelProps> = ({
               ? '5. Missão Prática Integrada (Leitura & Áudio Comparativo)'
               : `5. Missão Prática Integrada (Meta: ${lesson.targetBpm} BPM)`}
           </div>
-          <button
-            type="button"
-            onClick={toggleMetronome}
-            className={`inline-flex items-center gap-1.5 h-10 px-4 rounded-lg text-xs font-bold cursor-pointer ${
-              isPlaying ? 'bg-[#F87171] text-[#0B0F14]' : 'bg-[#FF8A00] text-[#0B0F14]'
-            }`}
-          >
-            {isPlaying ? <Square className="w-3.5 h-3.5" aria-hidden="true" /> : <Play className="w-3.5 h-3.5" aria-hidden="true" />}
-            {isPlaying ? 'Parar Metrônomo' : `Tocar Metrônomo (${bpm} BPM)`}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleMetronome}
+              className={`inline-flex items-center gap-1.5 h-10 px-4 rounded-lg text-xs font-bold cursor-pointer ${
+                isPlaying
+                  ? 'bg-[#FBBF24] text-[#0B0F14]'
+                  : isPaused
+                    ? 'bg-[#34D399] text-[#0B0F14]'
+                    : 'bg-[#FF8A00] text-[#0B0F14]'
+              }`}
+            >
+              {isPlaying ? (
+                <Pause className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <Play className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              {isPlaying ? 'Pausar' : isPaused ? 'Continuar' : `Tocar (${bpm} BPM)`}
+            </button>
+            {(isPlaying || isPaused) && (
+              <button
+                type="button"
+                onClick={() => stopPractice(true)}
+                className="inline-flex items-center gap-1.5 h-10 px-3 rounded-lg bg-[#10161F] border border-[#243040] text-xs font-semibold text-[#F4F1EA] hover:border-[#FF8A00] cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                Recomeçar
+              </button>
+            )}
+          </div>
         </div>
         <p className="text-xs sm:text-sm text-[#F4F1EA]">{lesson.missionPrompt}</p>
+
+        {/* Groove backing + Base toggle + Tactile Volume */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#10161F] border border-[#243040] p-2.5">
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="text-[11px] font-mono text-[#9BA6B2] mr-1">Groove:</span>
+            {GROOVE_OPTIONS.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => setBackingStyle(g.id)}
+                className={`h-8 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer ${
+                  backingStyle === g.id
+                    ? 'bg-[#38BDF8] text-[#0B0F14]'
+                    : 'bg-[#141B24] border border-[#243040] text-[#9BA6B2] hover:text-[#F4F1EA]'
+                }`}
+              >
+                {g.label}
+              </button>
+            ))}
+            {lesson.chordIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setBackingEnabled((v) => !v)}
+                aria-pressed={backingEnabled}
+                className={`h-8 px-2.5 rounded-lg border text-[11px] font-bold ml-1 cursor-pointer ${
+                  backingEnabled
+                    ? 'bg-[#34D399]/15 border-[#34D399]/60 text-[#6EE7B7]'
+                    : 'bg-[#141B24] border-[#243040] text-[#64748B]'
+                }`}
+              >
+                Base {backingEnabled ? 'ON' : 'OFF'}
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1">
+            <Volume2 className="w-3.5 h-3.5 text-[#9BA6B2]" aria-hidden="true" />
+            {VOLUME_OPTIONS.map((pct) => (
+              <button
+                key={pct}
+                type="button"
+                onClick={() => handleVolumeChange(pct)}
+                className={`h-7 px-2 rounded-md text-[10.5px] font-mono font-bold cursor-pointer ${
+                  volumePct === pct
+                    ? 'bg-[#FF8A00] text-[#0B0F14]'
+                    : 'bg-[#141B24] border border-[#243040] text-[#9BA6B2] hover:text-[#F4F1EA]'
+                }`}
+              >
+                {pct}%
+              </button>
+            ))}
+          </div>
+        </div>
 
         {lessonGuide && <QuickGuideCard guide={lessonGuide} />}
 

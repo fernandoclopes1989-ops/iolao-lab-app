@@ -1257,9 +1257,12 @@ export function buildMissionPlan(
       bucket: '10',
       itemId: dueTop?.kind === 'item' ? dueTop.id : undefined,
       lessonId: dueTop?.kind === 'lesson' ? dueTop.id : undefined,
-      chordPair: dueTop?.kind === 'item' && state.items[dueTop.id]?.chordIds?.length
-        ? (state.items[dueTop.id].chordIds as [string, string])
-        : ['Em', 'D'],
+      chordPair:
+        dueTop?.kind === 'item' && state.items[dueTop.id]?.chordIds?.length
+          ? state.items[dueTop.id].chordIds!.length >= 2
+            ? [state.items[dueTop.id].chordIds![0], state.items[dueTop.id].chordIds![1]]
+            : [state.items[dueTop.id].chordIds![0], state.items[dueTop.id].chordIds![0]]
+          : ['Em', 'D'],
       patternId: 'strum_pendulo',
       description: dueTop
         ? `Revisar: ${dueTop.label} (curva 1→3→7→14d)`
@@ -1305,7 +1308,12 @@ export function buildMissionPlan(
       kind: 'vault',
       bucket: '70',
       itemId: vaultFocus?.id,
-      chordPair: vaultFocus?.chordIds as [string, string] | undefined,
+      chordPair:
+        vaultFocus?.chordIds && vaultFocus.chordIds.length >= 2
+          ? [vaultFocus.chordIds[0], vaultFocus.chordIds[1]]
+          : vaultFocus?.chordIds?.length === 1
+            ? [vaultFocus.chordIds[0], vaultFocus.chordIds[0]]
+            : undefined,
       description: vaultFocus
         ? `${vaultFocus.currentBpm} BPM · Micro-ciclo 40s ativo / 20s descanso`
         : 'Cofre zerado — marque "Travando" em qualquer aula para adicionar aqui.',

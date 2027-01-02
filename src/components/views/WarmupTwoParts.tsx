@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Pause, Play, Volume2 } from 'lucide-react';
+import { Pause, Play, RotateCcw, Volume2 } from 'lucide-react';
 import { RightHandPattern, StorageState, StretchPatternId } from '../../types/domain';
 import {
   STRETCH_REGIONS,
@@ -30,6 +30,8 @@ const PATTERN_OPTIONS: Array<{ id: StretchPatternId; label: string; sub: string 
   { id: '2-3-4', label: '2–3–4', sub: 'anelar + mindinho' },
   { id: '1-2-3-4', label: '1–2–3–4', sub: '4 casas ida e volta' },
 ];
+
+const FINGER_SHORT = ['', 'Ind', 'Méd', 'Ane', 'Mín'] as const;
 
 const DOWNS_ONLY_PATTERN: RightHandPattern = {
   id: 'warmup_downs',
@@ -138,8 +140,10 @@ export const WarmupTwoParts: React.FC<WarmupTwoPartsProps> = ({
       : '1-2-3';
   const sug = state?.stretchSuggestion ?? null;
 
+  const [activePart, setActivePart] = useState<1 | 2>(1);
   const [part1Bpm, setPart1Bpm] = useState(64);
   const [part1Running, setPart1Running] = useState(false);
+  const [part1Paused, setPart1Paused] = useState(false);
   const [part1ClickOn, setPart1ClickOn] = useState(true);
   const [part1NoteOn, setPart1NoteOn] = useState(true);
   const [part1Beat, setPart1Beat] = useState(0);
@@ -152,6 +156,7 @@ export const WarmupTwoParts: React.FC<WarmupTwoPartsProps> = ({
   const [part2Mode, setPart2Mode] = useState<'downs' | 'full'>('downs');
   const [part2Bpm, setPart2Bpm] = useState(64);
   const [part2Running, setPart2Running] = useState(false);
+  const [part2Paused, setPart2Paused] = useState(false);
   const [part2ClickOn, setPart2ClickOn] = useState(true);
   const [part2ChucOn, setPart2ChucOn] = useState(true);
   const [part2Beat, setPart2Beat] = useState(0);
@@ -190,10 +195,11 @@ export const WarmupTwoParts: React.FC<WarmupTwoPartsProps> = ({
       cancelAnimationFrame(raf1Ref.current);
       raf1Ref.current = null;
     }
-    if (part1Running) {
+    if (part1Running || part1Paused) {
       audioEngine.stopMetronome();
     }
     setPart1Running(false);
+    setPart1Paused(false);
     setPart1Beat(0);
     setPart1Bar(0);
     setPart1CountIn(false);
@@ -207,9 +213,17 @@ export const WarmupTwoParts: React.FC<WarmupTwoPartsProps> = ({
     }
     audioEngine.stopMetronome();
     setPart2Running(false);
+    setPart2Paused(false);
     setPart2Beat(0);
     setPart2Bar(0);
     setPart2CountIn(false);
+  };
+
+  const switchPart = (next: 1 | 2) => {
+    if (next === activePart) return;
+    stopPart1();
+    stopPart2();
+    setActivePart(next);
   };
 
   useEffect(() => {
@@ -294,18 +308,42 @@ export const WarmupTwoParts: React.FC<WarmupTwoPartsProps> = ({
     timerRef.current = id;
   };
 
+  const startPart1Raf = () => {
+    if (raf1Ref.current !== null) cancelAnimationFrame(raf1Ref.current);
+    const tick = () => {
+      const ev = audioEngine.getActiveBeatEvent();
+      if (ev) {
+        setPart1CountIn(ev.isCountIn);
+        setPart1Beat(ev.beatInBar);
+        setPart1Bar(ev.barIndex);
+        if (ev.isCountIn) {
+          setActiveStretchIdx(-1);
+        } else {
+          const listLen = Math.max(1, stepsRef.current.length);
+          setActiveStretchIdx((ev.barIndex * 4 + ev.beatInBar) % listLen);
+        }
+      }
+      raf1Ref.current = requestAnimationFrame(tick);
+    };
+    raf1Ref.current = requestAnimationFrame(tick);
+  };
+
   const togglePart1Loop = () => {
     if (part1Running) {
-      audioEngine.stopMetronome();
+      audioEngine.pauseMetronome();
       if (raf1Ref.current !== null) {
         cancelAnimationFrame(raf1Ref.current);
         raf1Ref.current = null;
       }
       setPart1Running(false);
-      setPart1Beat(0);
-      setPart1Bar(0);
-      setPart1CountIn(false);
-      setActiveStretchIdx(-1);
+      setPart1Paused(true);
+      return;
+    }
+    if (part1Paused) {
+      audioEngine.resumeMetronome();
+      setPart1Paused(false);
+      setPart1Running(true);
+      startPart1Raf();
       return;
     }
     if (timerRef.current !== null) {
@@ -338,28 +376,40 @@ export const WarmupTwoParts: React.FC<WarmupTwoPartsProps> = ({
       },
     });
     setPart1Running(true);
+    setPart1Paused(false);
+    startPart1Raf();
+  };
 
+  const startPart2Raf = () => {
+    if (raf2Ref.current !== null) cancelAnimationFrame(raf2Ref.current);
     const tick = () => {
       const ev = audioEngine.getActiveBeatEvent();
       if (ev) {
-        setPart1CountIn(ev.isCountIn);
-        setPart1Beat(ev.beatInBar);
-        setPart1Bar(ev.barIndex);
-        if (ev.isCountIn) {
-          setActiveStretchIdx(-1);
-        } else {
-          const listLen = Math.max(1, stepsRef.current.length);
-          setActiveStretchIdx((ev.barIndex * 4 + ev.beatInBar) % listLen);
-        }
+        setPart2CountIn(ev.isCountIn);
+        setPart2Beat(ev.beatInBar);
+        setPart2Bar(ev.barIndex);
       }
-      raf1Ref.current = requestAnimationFrame(tick);
+      raf2Ref.current = requestAnimationFrame(tick);
     };
-    raf1Ref.current = requestAnimationFrame(tick);
+    raf2Ref.current = requestAnimationFrame(tick);
   };
 
   const togglePart2Metro = () => {
     if (part2Running) {
-      stopPart2();
+      audioEngine.pauseMetronome();
+      if (raf2Ref.current !== null) {
+        cancelAnimationFrame(raf2Ref.current);
+        raf2Ref.current = null;
+      }
+      setPart2Running(false);
+      setPart2Paused(true);
+      return;
+    }
+    if (part2Paused) {
+      audioEngine.resumeMetronome();
+      setPart2Paused(false);
+      setPart2Running(true);
+      startPart2Raf();
       return;
     }
     stopPart1();
@@ -386,25 +436,53 @@ export const WarmupTwoParts: React.FC<WarmupTwoPartsProps> = ({
       },
     });
     setPart2Running(true);
-
-    const tick = () => {
-      const ev = audioEngine.getActiveBeatEvent();
-      if (ev) {
-        setPart2CountIn(ev.isCountIn);
-        setPart2Beat(ev.beatInBar);
-        setPart2Bar(ev.barIndex);
-      }
-      raf2Ref.current = requestAnimationFrame(tick);
-    };
-    raf2Ref.current = requestAnimationFrame(tick);
+    setPart2Paused(false);
+    startPart2Raf();
   };
 
   const activeStep = activeStretchIdx >= 0 ? steps[activeStretchIdx] : null;
 
   return (
     <div className="space-y-4" data-testid="stretch-ladder-controls">
+      {/* Clean 2-tab switcher */}
+      <div
+        className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 bg-[#10161F] border border-[#243040] rounded-xl p-1"
+        role="tablist"
+        aria-label="Partes do aquecimento"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activePart === 1}
+          data-testid="warmup-tab-1"
+          onClick={() => switchPart(1)}
+          className={`h-10 px-3 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+            activePart === 1
+              ? 'bg-[#FF8A00] text-[#0B0F14]'
+              : 'text-[#9BA6B2] hover:text-[#F4F1EA]'
+          }`}
+        >
+          Parte 1 · 1 min (Mão Esquerda)
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activePart === 2}
+          data-testid="warmup-tab-2"
+          onClick={() => switchPart(2)}
+          className={`h-10 px-3 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+            activePart === 2
+              ? 'bg-[#38BDF8] text-[#0B0F14]'
+              : 'text-[#9BA6B2] hover:text-[#F4F1EA]'
+          }`}
+        >
+          Parte 2 · 1 min (Mão Direita)
+        </button>
+      </div>
+
       {/* ==================== PARTE 1 — SÓ MÃO ESQUERDA ==================== */}
-      <div className="rounded-xl bg-[#10161F] border border-[#FF8A00]/40 p-4 space-y-3">
+      {activePart === 1 && (
+      <div className="rounded-xl bg-[#10161F] border border-[#FF8A00]/40 p-4 space-y-3" data-testid="warmup-panel-1">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <span className="text-[11px] font-mono font-bold uppercase text-[#FF8A00]">
@@ -549,11 +627,11 @@ export const WarmupTwoParts: React.FC<WarmupTwoPartsProps> = ({
                   y={46}
                   textAnchor="middle"
                   fill={isLit ? '#0B0F14' : '#F4F1EA'}
-                  fontSize={12}
+                  fontSize={10.5}
                   fontWeight="800"
                   fontFamily="IBM Plex Mono, monospace"
                 >
-                  d{fingerLabel}
+                  {FINGER_SHORT[fingerLabel] ?? `Dedo ${fingerLabel}`}
                 </text>
                 <text
                   x={cx}
@@ -603,7 +681,7 @@ export const WarmupTwoParts: React.FC<WarmupTwoPartsProps> = ({
           barIndex={part1Bar}
           beatInBar={part1Beat}
           totalBarsInCycle={patternId === '1-2-3-4' ? 2 : 1}
-          activeLabel={activeStep ? `Casa ${activeStep.fret} (d${activeStep.finger})` : `3ª corda · ${region.label}`}
+          activeLabel={activeStep ? `Casa ${activeStep.fret} · ${FINGER_SHORT[activeStep.finger] ?? `Dedo ${activeStep.finger}`}` : `3ª corda · ${region.label}`}
           clickEnabled={part1ClickOn}
           onToggleClick={() => setPart1ClickOn((v) => !v)}
           guideEnabled={part1NoteOn}
@@ -637,135 +715,35 @@ export const WarmupTwoParts: React.FC<WarmupTwoPartsProps> = ({
             type="button"
             onClick={togglePart1Loop}
             className={`h-10 px-4 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
-              part1Running ? 'bg-[#F87171] text-[#0B0F14]' : 'bg-[#FF8A00] text-[#0B0F14]'
+              part1Running
+                ? 'bg-[#FBBF24] text-[#0B0F14]'
+                : part1Paused
+                  ? 'bg-[#34D399] text-[#0B0F14]'
+                  : 'bg-[#FF8A00] text-[#0B0F14]'
             }`}
           >
             {part1Running ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-            {part1Running ? 'Parar Metrônomo + Parte 1' : `Tocar com Metrônomo (${part1Bpm} BPM)`}
+            {part1Running ? 'Pausar' : part1Paused ? 'Continuar' : `Tocar (${part1Bpm} BPM)`}
           </button>
-        </div>
-
-        <QuickGuideCard guide={part1Guide} />
-
-        {/* Outcome & Auto-ramp buttons */}
-        <div className="space-y-2.5 pt-2 border-t border-[#243040]">
-          <div className="flex flex-wrap items-center gap-2">
+          {(part1Running || part1Paused) && (
             <button
               type="button"
-              onClick={() => {
-                const res = recordStretchWarmupOutcome(state, 'clean');
-                onUpdateState((prev) => recordStretchWarmupOutcome(prev, 'clean').state);
-                setInlineFeedback((prev) => ({
-                  kind: 'clean',
-                  messagePt: res.messagePt,
-                  count: (prev?.kind === 'clean' ? prev.count : 0) + 1,
-                }));
-                onWarmupOutcome('clean', res.messagePt);
-              }}
-              className="h-10 px-3.5 rounded-lg bg-[#34D399] text-[#0B0F14] text-xs font-bold cursor-pointer"
+              onClick={stopPart1}
+              className="h-10 px-3 rounded-lg bg-[#141B24] border border-[#243040] text-xs font-semibold text-[#F4F1EA] hover:border-[#FF8A00] inline-flex items-center gap-1.5 cursor-pointer"
             >
-              {inlineFeedback?.kind === 'clean'
-                ? '✓ Concluir Bloco 1: Limpo (+10 XP)'
-                : 'Concluir Bloco 1: Limpo (+10 XP)'}
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              Recomeçar
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                const res = recordStretchWarmupOutcome(state, 'tight');
-                onUpdateState((prev) => recordStretchWarmupOutcome(prev, 'tight').state);
-                setInlineFeedback((prev) => ({
-                  kind: 'tight',
-                  messagePt: res.messagePt,
-                  count: (prev?.kind === 'tight' ? prev.count : 0) + 1,
-                }));
-                onWarmupOutcome('tight', res.messagePt);
-              }}
-              className={`h-10 px-3.5 rounded-lg border text-xs font-bold cursor-pointer ${
-                inlineFeedback?.kind === 'tight'
-                  ? 'bg-[#FBBF24]/20 border-[#FBBF24] text-[#FDE68A]'
-                  : 'bg-[#1B2431] border-[#FBBF24]/60 text-[#FDE68A] hover:bg-[#FBBF24]/15'
-              }`}
-            >
-              {inlineFeedback?.kind === 'tight' ? '✓ Abertura apertada registrada' : 'Abertura apertada'}
-            </button>
-          </div>
-
-          {inlineFeedback && (
-            <div
-              role="status"
-              data-testid="warmup-inline-feedback"
-              className={`rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed space-y-2 ${
-                inlineFeedback.kind === 'clean'
-                  ? 'bg-[#102420] border-[#34D399]/60 text-[#A7F3D0]'
-                  : 'bg-[#2D2210] border-[#FBBF24]/60 text-[#FDE68A]'
-              }`}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span>
-                  <strong>{inlineFeedback.kind === 'clean' ? 'Registrado:' : 'Anotado:'}</strong>{' '}
-                  {inlineFeedback.messagePt}
-                </span>
-                {inlineFeedback.count > 1 && (
-                  <span className="font-mono text-[10px] opacity-80">
-                    ({inlineFeedback.count}x)
-                  </span>
-                )}
-              </div>
-
-              {inlineFeedback.kind === 'tight' && (
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  {part1Bpm > 48 && (
-                    <button
-                      type="button"
-                      onClick={() => setPart1Bpm(48)}
-                      className="h-8 px-2.5 rounded-lg bg-[#FBBF24] text-[#0B0F14] font-bold text-[11px] cursor-pointer"
-                    >
-                      Reduzir p/ 48 BPM
-                    </button>
-                  )}
-                  {onGoToVault && (
-                    <button
-                      type="button"
-                      onClick={onGoToVault}
-                      className="h-8 px-2.5 rounded-lg bg-[#141B24] border border-[#38BDF8]/50 text-[#BAE6FD] font-semibold text-[11px] cursor-pointer"
-                    >
-                      Dificuldade na troca de acordes? Ir para o Cofre (Bloco 5) →
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
           )}
         </div>
 
-        {sug && (
-          <div
-            role="status"
-            className="rounded-xl bg-[#1A2433] border border-[#38BDF8]/60 p-3 flex flex-wrap items-center justify-between gap-2.5 text-xs text-[#E0F2FE]"
-          >
-            <span>{sug.messagePt}</span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => onUpdateState((prev) => acceptStretchSuggestion(prev))}
-                className="h-8 px-3 rounded-lg bg-[#38BDF8] text-[#0B0F14] font-bold cursor-pointer"
-              >
-                Mudar para {getStretchRegion(sug.targetFret).label}
-              </button>
-              <button
-                type="button"
-                onClick={() => onUpdateState((prev) => dismissStretchSuggestion(prev))}
-                className="h-8 px-3 rounded-lg bg-[#141B24] border border-[#243040] text-[#9BA6B2] cursor-pointer"
-              >
-                Manter {region.label}
-              </button>
-            </div>
-          </div>
-        )}
+        <QuickGuideCard guide={part1Guide} />
       </div>
+      )}
 
       {/* ==================== PARTE 2 — SÓ MÃO DIREITA ==================== */}
-      <div className="rounded-xl bg-[#10161F] border border-[#38BDF8]/40 p-4 space-y-3">
+      {activePart === 2 && (
+      <div className="rounded-xl bg-[#10161F] border border-[#38BDF8]/40 p-4 space-y-3" data-testid="warmup-panel-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <span className="text-[11px] font-mono font-bold uppercase text-[#38BDF8]">
@@ -839,18 +817,154 @@ export const WarmupTwoParts: React.FC<WarmupTwoPartsProps> = ({
           onChange={setPart2Bpm}
         />
 
-        <button
-          type="button"
-          onClick={togglePart2Metro}
-          className={`inline-flex items-center gap-2 h-10 px-4 rounded-lg text-sm font-bold cursor-pointer ${
-            part2Running ? 'bg-[#F87171] text-[#0B0F14]' : 'bg-[#FF8A00] text-[#0B0F14]'
-          }`}
-        >
-          {part2Running ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-          {part2Running ? 'Parar Metrônomo' : `Tocar Metrônomo (${part2Bpm} BPM)`}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={togglePart2Metro}
+            className={`inline-flex items-center gap-2 h-10 px-4 rounded-lg text-sm font-bold cursor-pointer ${
+              part2Running
+                ? 'bg-[#FBBF24] text-[#0B0F14]'
+                : part2Paused
+                  ? 'bg-[#34D399] text-[#0B0F14]'
+                  : 'bg-[#FF8A00] text-[#0B0F14]'
+            }`}
+          >
+            {part2Running ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+            {part2Running ? 'Pausar' : part2Paused ? 'Continuar' : `Tocar Metrônomo (${part2Bpm} BPM)`}
+          </button>
+          {(part2Running || part2Paused) && (
+            <button
+              type="button"
+              onClick={stopPart2}
+              className="h-10 px-3 rounded-lg bg-[#141B24] border border-[#243040] text-xs font-semibold text-[#F4F1EA] hover:border-[#38BDF8] inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              Recomeçar
+            </button>
+          )}
+        </div>
 
         <QuickGuideCard guide={part2Guide} />
+      </div>
+      )}
+
+      {/* ==================== RODAPÉ DO BLOCO 1 (SEMPRE VISÍVEL NO FIM) ==================== */}
+      <div
+        className="rounded-xl bg-[#10161F] border border-[#243040] p-3.5 space-y-2.5"
+        data-testid="warmup-footer-actions"
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              const res = recordStretchWarmupOutcome(state, 'clean');
+              onUpdateState((prev) => recordStretchWarmupOutcome(prev, 'clean').state);
+              setInlineFeedback((prev) => ({
+                kind: 'clean',
+                messagePt: res.messagePt,
+                count: (prev?.kind === 'clean' ? prev.count : 0) + 1,
+              }));
+              onWarmupOutcome('clean', res.messagePt);
+            }}
+            className="h-10 px-3.5 rounded-lg bg-[#34D399] text-[#0B0F14] text-xs font-bold cursor-pointer"
+          >
+            {inlineFeedback?.kind === 'clean'
+              ? '✓ Concluir Bloco 1: Limpo (+10 XP)'
+              : 'Concluir Bloco 1: Limpo (+10 XP)'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const res = recordStretchWarmupOutcome(state, 'tight');
+              onUpdateState((prev) => recordStretchWarmupOutcome(prev, 'tight').state);
+              setInlineFeedback((prev) => ({
+                kind: 'tight',
+                messagePt: res.messagePt,
+                count: (prev?.kind === 'tight' ? prev.count : 0) + 1,
+              }));
+              onWarmupOutcome('tight', res.messagePt);
+            }}
+            className={`h-10 px-3.5 rounded-lg border text-xs font-bold cursor-pointer ${
+              inlineFeedback?.kind === 'tight'
+                ? 'bg-[#FBBF24]/20 border-[#FBBF24] text-[#FDE68A]'
+                : 'bg-[#1B2431] border-[#FBBF24]/60 text-[#FDE68A] hover:bg-[#FBBF24]/15'
+            }`}
+          >
+            {inlineFeedback?.kind === 'tight' ? '✓ Abertura apertada registrada' : 'Abertura apertada'}
+          </button>
+        </div>
+
+        {inlineFeedback && (
+          <div
+            role="status"
+            data-testid="warmup-inline-feedback"
+            className={`rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed space-y-2 ${
+              inlineFeedback.kind === 'clean'
+                ? 'bg-[#102420] border-[#34D399]/60 text-[#A7F3D0]'
+                : 'bg-[#2D2210] border-[#FBBF24]/60 text-[#FDE68A]'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                <strong>{inlineFeedback.kind === 'clean' ? 'Registrado:' : 'Anotado:'}</strong>{' '}
+                {inlineFeedback.messagePt}
+              </span>
+              {inlineFeedback.count > 1 && (
+                <span className="font-mono text-[10px] opacity-80">
+                  ({inlineFeedback.count}x)
+                </span>
+              )}
+            </div>
+
+            {inlineFeedback.kind === 'tight' && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                {part1Bpm > 48 && (
+                  <button
+                    type="button"
+                    onClick={() => setPart1Bpm(48)}
+                    className="h-8 px-2.5 rounded-lg bg-[#FBBF24] text-[#0B0F14] font-bold text-[11px] cursor-pointer"
+                  >
+                    Reduzir p/ 48 BPM
+                  </button>
+                )}
+                {onGoToVault && (
+                  <button
+                    type="button"
+                    onClick={onGoToVault}
+                    className="h-8 px-2.5 rounded-lg bg-[#141B24] border border-[#38BDF8]/50 text-[#BAE6FD] font-semibold text-[11px] cursor-pointer"
+                  >
+                    Dificuldade na troca de acordes? Ir para o Cofre (Bloco 5) →
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {sug && (
+          <div
+            role="status"
+            className="rounded-xl bg-[#1A2433] border border-[#38BDF8]/60 p-3 flex flex-wrap items-center justify-between gap-2.5 text-xs text-[#E0F2FE]"
+          >
+            <span>{sug.messagePt}</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onUpdateState((prev) => acceptStretchSuggestion(prev))}
+                className="h-8 px-3 rounded-lg bg-[#38BDF8] text-[#0B0F14] font-bold cursor-pointer"
+              >
+                Mudar para {getStretchRegion(sug.targetFret).label}
+              </button>
+              <button
+                type="button"
+                onClick={() => onUpdateState((prev) => dismissStretchSuggestion(prev))}
+                className="h-8 px-3 rounded-lg bg-[#141B24] border border-[#243040] text-[#9BA6B2] cursor-pointer"
+              >
+                Manter {region.label}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, Maximize2, Volume2 } from 'lucide-react';
+import { ArrowRight, ChevronDown, Maximize2, Volume2 } from 'lucide-react';
 import { SWAP_XRAY_DATA, getChordById } from '../../data/chords';
 import { GChordStyle, SwapFingerVector } from '../../types/domain';
 import { audioEngine } from '../../engine/audioEngine';
@@ -291,7 +291,7 @@ export const SwapXRaySVG: React.FC<SwapXRaySVGProps> = ({
                     ? `ar → ${STRING_SHORT_TOP[toS]} casa ${toF}`
                     : kind === 'pivot'
                       ? `${STRING_SHORT_TOP[toS]} casa ${toF}`
-                      : `${STRING_SHORT_TOP[fromS]} c.${fromF} → ${STRING_SHORT_TOP[toS]} c.${toF}`;
+                      : `${STRING_SHORT_TOP[fromS]} Casa ${fromF} → ${STRING_SHORT_TOP[toS]} Casa ${toF}`;
               return (
                 <div
                   key={`sum_${fa.finger}`}
@@ -676,13 +676,22 @@ export const SwapXRaySVG: React.FC<SwapXRaySVGProps> = ({
       </div>
 
       {isCG && (
-        <div
-          className="rounded-lg bg-[#141B24]/70 border border-[#243040] px-3 py-2 text-xs text-[#CBD5E1] leading-relaxed"
+        <details
+          className="rounded-lg bg-[#141B24]/70 border border-[#243040] px-3 py-2 text-xs text-[#CBD5E1] leading-relaxed group"
           data-testid="g-voicing-explanation"
         >
-          <strong className="text-[#34D399]">Por que G com 3 e 4 dedos são o mesmo acorde?</strong>{' '}
-          Todo Sol maior (G) usa só a tríade <strong>G–B–D</strong>. Na versão de 3 dedos, a 2ª corda fica solta (<strong>B</strong>) e a pinça 2–3 facilita o C ↔ G; na de 4 dedos, o dedo 3 prende a casa 3 da 2ª corda (dobrando o <strong>D</strong>), deixando o som mais cheio e preparando pontes para D, C9 e Em7.
-        </div>
+          <summary className="flex items-center justify-between font-semibold text-[#34D399] cursor-pointer list-none">
+            <span>Por que funciona?</span>
+            <ChevronDown
+              className="w-4 h-4 transition-transform group-open:rotate-180 shrink-0"
+              aria-hidden="true"
+            />
+          </summary>
+          <p className="mt-2 pt-2 border-t border-[#243040]">
+            <strong className="text-[#34D399]">Por que G com 3 e 4 dedos são o mesmo acorde?</strong>{' '}
+            Todo Sol maior (G) usa só a tríade <strong>G–B–D</strong>. Na versão de 3 dedos, a 2ª corda fica solta (<strong>B</strong>) e a pinça 2–3 facilita o C ↔ G; na de 4 dedos, o dedo 3 prende a casa 3 da 2ª corda (dobrando o <strong>D</strong>), deixando o som mais cheio e preparando pontes para D, C9 e Em7.
+          </p>
+        </details>
       )}
 
       <p className="text-xs text-[#F4F1EA] leading-relaxed">

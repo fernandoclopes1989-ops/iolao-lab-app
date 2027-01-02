@@ -41,6 +41,8 @@ export interface MetronomeConfig {
     isCountIn: boolean;
     isMainBeat: boolean;
   }) => void;
+  backingStyle?: 'groove_pop' | 'groove_balada' | 'groove_bossa' | 'click';
+  backingEnabled?: boolean;
   subdivisionsPerBeat?: number; // 2 for eighths, 1 for quarters/6-8 eighths
 }
 
@@ -82,6 +84,18 @@ class GuitarAudioEngine {
   private config: MetronomeConfig | null = null;
   private beatQueue: ScheduledBeatEvent[] = [];
   private beatHistoryForTap: number[] = [];
+  private noiseBuffer: AudioBuffer | null = null;
+  private isPaused = false;
+  private volumeBoostPct = (() => {
+    if (typeof window === 'undefined') return 100;
+    try {
+      const saved = Number(window.localStorage.getItem('violao_lab_audio_volume_pct'));
+      if (saved === 70 || saved === 100 || saved === 130 || saved === 160) return saved;
+    } catch {
+      // ignore
+    }
+    return 100;
+  })();
   private masterVolume = 0.65;
 
   // Tuner sustain timer
@@ -158,13 +172,13 @@ class GuitarAudioEngine {
       this.eqPresence.Q.setValueAtTime(0.9, now);
       this.eqPresence.gain.setValueAtTime(2.1, now);
 
-      // Soft limiter/compressor preventing any chord stack clipping
+      // Strong limiter/compressor before destination so loud boost stays clean across ALL sounds
       this.compressor = this.ctx.createDynamicsCompressor();
       this.compressor.threshold.setValueAtTime(-12, now);
-      this.compressor.knee.setValueAtTime(16, now);
-      this.compressor.ratio.setValueAtTime(7, now);
-      this.compressor.attack.setValueAtTime(0.002, now);
-      this.compressor.release.setValueAtTime(0.14, now);
+      this.compressor.knee.setValueAtTime(10, now);
+      this.compressor.ratio.setValueAtTime(8, now);
+      this.compressor.attack.setValueAtTime(0.003, now);
+      this.compressor.release.setValueAtTime(0.15, now);
 
       this.dryGain = this.ctx.createGain();
       this.wetGain = this.ctx.createGain();
@@ -172,9 +186,9 @@ class GuitarAudioEngine {
       this.convolver.buffer = this.buildRoomImpulse(this.ctx);
 
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.setValueAtTime(Math.min(0.7, this.masterVolume), now);
+      this.masterGain.gain.setValueAtTime(this.computeEffectiveMasterGain(), now);
 
-      // Routing: eqLow -> eqMid -> eqPresence -> [dry, convolver -> wet] -> compressor -> masterGain -> destination
+      // Routing: eqLow -> eqMid -> eqPresence -> [dry, convolver -> wet] -> masterGain -> limiter -> destination
       this.eqLow.connect(this.eqMid);
       this.eqMid.connect(this.eqPresence);
 
@@ -182,11 +196,12 @@ class GuitarAudioEngine {
       this.eqPresence.connect(this.convolver);
       this.convolver.connect(this.wetGain);
 
-      this.dryGain.connect(this.compressor);
-      this.wetGain.connect(this.compressor);
-      this.compressor.connect(this.masterGain);
-      this.masterGain.connect(this.ctx.destination);
+      this.dryGain.connect(this.masterGain);
+      this.wetGain.connect(this.masterGain);
+      this.masterGain.connect(this.compressor);
+      this.compressor.connect(this.ctx.destination);
 
+      this.noiseBuffer = this.buildNoiseBuffer(this.ctx);
       this.applyReverbGains();
     }
 
@@ -221,11 +236,44 @@ class GuitarAudioEngine {
     this.applyReverbGains();
   }
 
+  private buildNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    const length = Math.floor((ctx.sampleRate || 44100) * 0.45);
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate || 44100);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    return buffer;
+  }
+
+  private computeEffectiveMasterGain(): number {
+    if (this.masterVolume <= 0) return 0;
+    // Strong ~3x boost over legacy 0.65 cap, protected by DynamicsCompressorNode limiter
+    return Math.max(0.15, Math.min(4.2, this.masterVolume * 3.1 * (this.volumeBoostPct / 100)));
+  }
+
+  public getVolumeBoostPct(): number {
+    return this.volumeBoostPct;
+  }
+
+  public setVolumeBoostPct(pct: number) {
+    const safe = Number.isFinite(pct) ? Math.max(30, Math.min(200, pct)) : 100;
+    this.volumeBoostPct = safe;
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(this.computeEffectiveMasterGain(), this.ctx.currentTime, 0.02);
+    }
+    try {
+      window.localStorage.setItem('violao_lab_audio_volume_pct', String(safe));
+    } catch {
+      // ignore
+    }
+  }
+
   public setMasterVolume(vol: number) {
-    const safe = Number.isFinite(vol) ? Math.max(0, Math.min(0.7, vol)) : 0.65;
+    const safe = Number.isFinite(vol) ? Math.max(0, Math.min(1, vol)) : 0.65;
     this.masterVolume = safe;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(safe, this.ctx.currentTime, 0.02);
+      this.masterGain.gain.setTargetAtTime(this.computeEffectiveMasterGain(), this.ctx.currentTime, 0.02);
     }
   }
 
@@ -631,7 +679,7 @@ class GuitarAudioEngine {
   public playClick(accent: boolean, when?: number, muted = false, isOffbeat = false) {
     if (muted) return;
     const ctx = this.unlock();
-    if (!ctx || !this.compressor) return;
+    if (!ctx || !this.masterGain) return;
     const t = when !== undefined && Number.isFinite(when) ? Math.max(ctx.currentTime, when) : ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -640,12 +688,12 @@ class GuitarAudioEngine {
     osc.frequency.setValueAtTime(freq, t);
     osc.frequency.exponentialRampToValueAtTime(freq * 0.52, t + 0.032);
 
-    const peak = accent ? 0.44 : isOffbeat ? 0.16 : 0.3;
+    const peak = accent ? 0.56 : isOffbeat ? 0.22 : 0.38;
     gain.gain.setValueAtTime(peak, t);
-    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.042);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.044);
 
     osc.connect(gain);
-    gain.connect(this.compressor);
+    gain.connect(this.masterGain);
     this.activeOscillators.add(osc);
     osc.onended = () => {
       this.activeOscillators.delete(osc);
@@ -653,7 +701,79 @@ class GuitarAudioEngine {
       gain.disconnect();
     };
     osc.start(t);
-    osc.stop(t + 0.04);
+    osc.stop(t + 0.046);
+  }
+
+  private playGrooveKick(when: number, level: number) {
+    const ctx = this.unlock();
+    if (!ctx || !this.masterGain) return;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(135, when);
+    osc.frequency.exponentialRampToValueAtTime(48, when + 0.11);
+    gain.gain.setValueAtTime(0.0001, when);
+    gain.gain.linearRampToValueAtTime(level, when + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.2);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    this.activeOscillators.add(osc);
+    osc.onended = () => {
+      this.activeOscillators.delete(osc);
+      osc.disconnect();
+      gain.disconnect();
+    };
+    osc.start(when);
+    osc.stop(when + 0.22);
+  }
+
+  private playGrooveRim(when: number, level: number) {
+    const ctx = this.unlock();
+    if (!ctx || !this.masterGain || !this.noiseBuffer) return;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1750, when);
+    filter.Q.setValueAtTime(3.0, when);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, when);
+    gain.gain.linearRampToValueAtTime(level, when + 0.002);
+    gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.045);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    src.onended = () => {
+      src.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    };
+    src.start(when);
+    src.stop(when + 0.055);
+  }
+
+  private playGrooveShaker(when: number, level: number) {
+    const ctx = this.unlock();
+    if (!ctx || !this.masterGain || !this.noiseBuffer) return;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.setValueAtTime(5800, when);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, when);
+    gain.gain.linearRampToValueAtTime(level, when + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.045);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    src.onended = () => {
+      src.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    };
+    src.start(when);
+    src.stop(when + 0.05);
   }
 
   public playMelodicSequence(midiNotes: number[], gapSec = 0.44, onFinish?: () => void) {
@@ -849,6 +969,7 @@ class GuitarAudioEngine {
 
     this.config = { ...config };
     this.isRunning = true;
+    this.isPaused = false;
     this.currentStepInBar = 0;
     this.currentBarIndex = 0;
     this.remainingCountInBars = config.countInBars ?? 0;
@@ -856,6 +977,10 @@ class GuitarAudioEngine {
     this.beatHistoryForTap = [];
     this.nextNoteTime = ctx.currentTime + 0.06;
 
+    this.runSchedulerLoop();
+  }
+
+  private runSchedulerLoop() {
     const lookaheadMs = 25;
     const scheduleAheadSec = 0.12;
 
@@ -868,6 +993,31 @@ class GuitarAudioEngine {
     };
 
     scheduleTick();
+  }
+
+  public pauseMetronome() {
+    if (!this.isRunning) return;
+    this.isRunning = false;
+    this.isPaused = true;
+    if (this.schedulerTimer !== null) {
+      window.clearTimeout(this.schedulerTimer);
+      this.schedulerTimer = null;
+    }
+    this.fadeAllStrings(20);
+  }
+
+  public resumeMetronome() {
+    if (!this.isPaused || !this.config) return;
+    const ctx = this.unlock();
+    if (!ctx) return;
+    this.isRunning = true;
+    this.isPaused = false;
+    this.nextNoteTime = ctx.currentTime + 0.05;
+    this.runSchedulerLoop();
+  }
+
+  public isMetronomePaused(): boolean {
+    return this.isPaused;
   }
 
   public updateMetronomeConfig(partial: Partial<MetronomeConfig>) {
@@ -923,12 +1073,49 @@ class GuitarAudioEngine {
       }
     }
 
+    const backingStyle = cfg.backingStyle ?? 'click';
+    const useGroove = !isCountIn && !gapMuted && backingStyle !== 'click';
+
     if ((cfg.metronomeEnabled || isCountIn) && !gapMuted) {
       if (cfg.timeSignature === '6/8') {
         this.playClick(stepIdx === 0, audioTime, false, stepIdx !== 0 && stepIdx !== 3);
-      } else if (isMainBeat) {
-        // Keep count-in clicks clearly audible (same level as regular beats, accent on tempo 1)
+      } else if (isMainBeat && (!useGroove || beatInBar === 0)) {
+        // Subtle beat 1 anchor click when groove drums are active, full click in click mode/count-in
         this.playClick(beatInBar === 0, audioTime, false, false);
+      }
+    }
+
+    if (useGroove && isMainBeat) {
+      const subDur = durationSec;
+      if (backingStyle === 'groove_pop') {
+        if (beatInBar === 0 || beatInBar === 2) this.playGrooveKick(audioTime, beatInBar === 0 ? 0.42 : 0.34);
+        if (beatInBar === 1 || beatInBar === 3) this.playGrooveRim(audioTime, 0.24);
+        this.playGrooveShaker(audioTime, 0.08);
+        this.playGrooveShaker(audioTime + subDur * 0.5, 0.06);
+      } else if (backingStyle === 'groove_balada') {
+        if (beatInBar === 0) this.playGrooveKick(audioTime, 0.38);
+        else if (beatInBar === 1) this.playGrooveKick(audioTime + subDur * 0.5, 0.24);
+        else if (beatInBar === 2) this.playGrooveRim(audioTime, 0.2);
+        this.playGrooveShaker(audioTime, 0.055);
+      } else if (backingStyle === 'groove_bossa') {
+        if (beatInBar === 0 || beatInBar === 2) this.playGrooveKick(audioTime, 0.32);
+        else this.playGrooveKick(audioTime + subDur * 0.5, 0.18);
+        if (this.currentBarIndex % 2 === 0) {
+          if (beatInBar === 0 || beatInBar === 3) this.playGrooveRim(audioTime, 0.19);
+          if (beatInBar === 1) this.playGrooveRim(audioTime + subDur * 0.5, 0.19);
+        } else {
+          if (beatInBar === 0) this.playGrooveRim(audioTime + subDur * 0.5, 0.18);
+          if (beatInBar === 2) this.playGrooveRim(audioTime, 0.19);
+        }
+        this.playGrooveShaker(audioTime, 0.055);
+        this.playGrooveShaker(audioTime + subDur * 0.5, 0.04);
+      }
+    }
+
+    if (cfg.backingEnabled && !isCountIn && !gapMuted && isMainBeat && beatInBar === 0) {
+      const baseChord = cfg.chordProvider ? cfg.chordProvider(this.currentBarIndex) : cfg.activeChord;
+      if (baseChord && !cfg.guitarGuideEnabled) {
+        this.playChord(baseChord, { direction: 'down', when: audioTime, durationSec: 2.1, velocity: 0.32, staggerMs: 28 });
       }
     }
 
@@ -1022,6 +1209,7 @@ class GuitarAudioEngine {
 
   public stopMetronome() {
     this.isRunning = false;
+    this.isPaused = false;
     if (this.schedulerTimer !== null) {
       window.clearTimeout(this.schedulerTimer);
       this.schedulerTimer = null;

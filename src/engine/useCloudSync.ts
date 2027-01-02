@@ -4,13 +4,16 @@ import {
   CloudConflictInfo,
   CloudSyncStatus,
   SupabaseSession,
+  applyMergedCloudExtensions,
   fetchCloudState,
   getSupabaseClient,
   isSupabaseConfigured,
   mapAuthErrorPt,
+  readLocalCloudExtensions,
   resolveInitialCloudSync,
   upsertCloudState,
 } from './supabaseSync';
+import { CloudExtensions } from './professorEngine';
 
 export interface CloudSyncController {
   isConfigured: boolean;
@@ -31,9 +34,15 @@ export interface CloudSyncController {
   clearAuthMessages: () => void;
 }
 
+export interface CloudSyncOptions {
+  extensionSyncKey?: string;
+  onExtensionsMerged?: (merged: CloudExtensions) => void;
+}
+
 export function useCloudSync(
   state: StorageState,
-  onReplaceState: (nextState: StorageState) => void
+  onReplaceState: (nextState: StorageState) => void,
+  options?: CloudSyncOptions
 ): CloudSyncController {
   const configured = isSupabaseConfigured();
   const [session, setSession] = useState<SupabaseSession | null>(null);
@@ -51,6 +60,9 @@ export function useCloudSync(
 
   const latestStateRef = useRef<StorageState>(state);
   latestStateRef.current = state;
+  const onExtensionsMergedRef = useRef(options?.onExtensionsMerged);
+  onExtensionsMergedRef.current = options?.onExtensionsMerged;
+  const extensionSyncKey = options?.extensionSyncKey ?? '';
   const initialSyncReadyRef = useRef(false);
   const suppressNextDebounceRef = useRef(false);
   const activeHandshakeUserRef = useRef<string | null>(null);
@@ -73,9 +85,14 @@ export function useCloudSync(
           setStatusMessage(`Não foi possível consultar a nuvem (${error}). Seus dados locais estão salvos.`);
           return;
         }
-        const res = resolveInitialCloudSync(latestStateRef.current, row);
+        const localExtensions = readLocalCloudExtensions();
+        const res = resolveInitialCloudSync(latestStateRef.current, row, localExtensions);
         if (res.action === 'push_local') {
-          const up = await upsertCloudState(client, userId, latestStateRef.current);
+          const mergedExt = res.cloudExtensions
+            ? applyMergedCloudExtensions(res.cloudExtensions)
+            : localExtensions;
+          onExtensionsMergedRef.current?.(mergedExt);
+          const up = await upsertCloudState(client, userId, latestStateRef.current, mergedExt);
           if (!up.ok) {
             setStatus('error');
             setStatusMessage(`Falha ao enviar para a nuvem (${up.error}).`);
@@ -87,6 +104,10 @@ export function useCloudSync(
           setStatus('synced');
           setStatusMessage('Sincronizado com a nuvem');
         } else if (res.action === 'already_synced') {
+          if (res.cloudExtensions) {
+            const mergedExt = applyMergedCloudExtensions(res.cloudExtensions);
+            onExtensionsMergedRef.current?.(mergedExt);
+          }
           initialSyncReadyRef.current = true;
           setConflict(null);
           setLastSyncedAt(res.cloudUpdatedAt);
@@ -94,6 +115,10 @@ export function useCloudSync(
           setStatusMessage('Sincronizado com a nuvem');
         } else if (res.action === 'pull_cloud') {
           suppressNextDebounceRef.current = true;
+          if (res.cloudExtensions) {
+            const mergedExt = applyMergedCloudExtensions(res.cloudExtensions);
+            onExtensionsMergedRef.current?.(mergedExt);
+          }
           onReplaceState(res.cloudState);
           initialSyncReadyRef.current = true;
           setConflict(null);
@@ -183,7 +208,7 @@ export function useCloudSync(
     debounceTimerRef.current = window.setTimeout(async () => {
       setStatus('syncing');
       setStatusMessage('Salvando alterações na nuvem...');
-      const up = await upsertCloudState(client, userId, latestStateRef.current);
+      const up = await upsertCloudState(client, userId, latestStateRef.current, readLocalCloudExtensions());
       if (up.ok) {
         setLastSyncedAt(up.updatedAt ?? new Date().toISOString());
         setStatus('synced');
@@ -200,7 +225,7 @@ export function useCloudSync(
         debounceTimerRef.current = null;
       }
     };
-  }, [state, session, conflict]);
+  }, [state, extensionSyncKey, session, conflict]);
 
   const clearAuthMessages = useCallback(() => {
     setAuthError(null);
@@ -302,8 +327,13 @@ export function useCloudSync(
       setStatusMessage(`Erro ao consultar nuvem (${error}).`);
       return;
     }
-    const res = resolveInitialCloudSync(latestStateRef.current, row);
+    const localExtensions = readLocalCloudExtensions();
+    const res = resolveInitialCloudSync(latestStateRef.current, row, localExtensions);
     if (res.action === 'already_synced') {
+      if (res.cloudExtensions) {
+        const mergedExt = applyMergedCloudExtensions(res.cloudExtensions);
+        onExtensionsMergedRef.current?.(mergedExt);
+      }
       initialSyncReadyRef.current = true;
       setConflict(null);
       setLastSyncedAt(res.cloudUpdatedAt);
@@ -313,6 +343,10 @@ export function useCloudSync(
     }
     if (res.action === 'pull_cloud') {
       suppressNextDebounceRef.current = true;
+      if (res.cloudExtensions) {
+        const mergedExt = applyMergedCloudExtensions(res.cloudExtensions);
+        onExtensionsMergedRef.current?.(mergedExt);
+      }
       onReplaceState(res.cloudState);
       initialSyncReadyRef.current = true;
       setConflict(null);
@@ -327,8 +361,14 @@ export function useCloudSync(
       setStatusMessage('Conflito detectado: escolha qual progresso manter.');
       return;
     }
-    // Otherwise push current device state
-    const up = await upsertCloudState(client, userId, latestStateRef.current);
+    // Otherwise push current device state + merged extensions
+    const candidateExt =
+      res.action === 'conflict' ? res.conflict.cloudExtensions : res.cloudExtensions;
+    const mergedExt = candidateExt
+      ? applyMergedCloudExtensions(candidateExt)
+      : localExtensions;
+    onExtensionsMergedRef.current?.(mergedExt);
+    const up = await upsertCloudState(client, userId, latestStateRef.current, mergedExt);
     if (up.ok) {
       initialSyncReadyRef.current = true;
       setConflict(null);
@@ -344,6 +384,10 @@ export function useCloudSync(
   const chooseCloudData = useCallback(async () => {
     if (!conflict) return;
     suppressNextDebounceRef.current = true;
+    if (conflict.cloudExtensions) {
+      const mergedExt = applyMergedCloudExtensions(conflict.cloudExtensions);
+      onExtensionsMergedRef.current?.(mergedExt);
+    }
     onReplaceState(conflict.cloudState);
     initialSyncReadyRef.current = true;
     setLastSyncedAt(conflict.cloudUpdatedAt);
@@ -358,7 +402,7 @@ export function useCloudSync(
     if (!client || !userId) return;
     setStatus('syncing');
     setStatusMessage('Enviando dados deste aparelho para a nuvem...');
-    const up = await upsertCloudState(client, userId, latestStateRef.current);
+    const up = await upsertCloudState(client, userId, latestStateRef.current, readLocalCloudExtensions());
     if (up.ok) {
       initialSyncReadyRef.current = true;
       setConflict(null);

@@ -122,6 +122,70 @@ const LEFT_SYMPTOMS: SymptomTag[] = [
   'pestana',
 ];
 
+const PRACTICE_TIME_STORAGE_KEY = 'violao_lab_practice_time_v1';
+const VOLUME_OPTIONS = [70, 100, 130, 160] as const;
+type BackingStyle = 'groove_pop' | 'groove_balada' | 'groove_bossa' | 'click';
+const GROOVE_OPTIONS: Array<{ id: BackingStyle; label: string }> = [
+  { id: 'groove_pop', label: 'Pop/Rock' },
+  { id: 'groove_balada', label: 'Balada' },
+  { id: 'groove_bossa', label: 'MPB' },
+  { id: 'click', label: 'Só Clique' },
+];
+
+interface PracticeTimeStorage {
+  version: 1;
+  totalSeconds: number;
+  byBlockKind: Record<string, number>;
+  sessions: Array<{ date: string; seconds: number; mode: string }>;
+}
+
+function loadPracticeTimeStorage(): PracticeTimeStorage {
+  try {
+    const raw = window.localStorage.getItem(PRACTICE_TIME_STORAGE_KEY);
+    if (!raw) return { version: 1, totalSeconds: 0, byBlockKind: {}, sessions: [] };
+    const parsed = JSON.parse(raw) as Partial<PracticeTimeStorage>;
+    return {
+      version: 1,
+      totalSeconds: typeof parsed.totalSeconds === 'number' && Number.isFinite(parsed.totalSeconds) ? parsed.totalSeconds : 0,
+      byBlockKind: parsed.byBlockKind && typeof parsed.byBlockKind === 'object' ? parsed.byBlockKind : {},
+      sessions: Array.isArray(parsed.sessions) ? parsed.sessions.slice(0, 60) : [],
+    };
+  } catch {
+    return { version: 1, totalSeconds: 0, byBlockKind: {}, sessions: [] };
+  }
+}
+
+function persistPracticeTimeDelta(blockKind: string, deltaSeconds: number, mode: string, recordSession = false) {
+  if (deltaSeconds <= 0 && !recordSession) return;
+  try {
+    const current = loadPracticeTimeStorage();
+    const safeDelta = Math.max(0, Math.round(deltaSeconds));
+    const next: PracticeTimeStorage = {
+      version: 1,
+      totalSeconds: current.totalSeconds + safeDelta,
+      byBlockKind: {
+        ...current.byBlockKind,
+        [blockKind]: (current.byBlockKind[blockKind] ?? 0) + safeDelta,
+      },
+      sessions: recordSession
+        ? [
+            { date: getLocalDateString(), seconds: safeDelta, mode },
+            ...current.sessions,
+          ].slice(0, 60)
+        : current.sessions,
+    };
+    window.localStorage.setItem(PRACTICE_TIME_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage quota / private mode errors
+  }
+}
+
+function resolveChordSafe(raw?: string | null) {
+  const cleaned = typeof raw === 'string' ? raw.trim() : '';
+  if (!cleaned) return undefined;
+  return getChordById(cleaned) ?? getChordBySymbol(cleaned);
+}
+
 function formatClock(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
   const m = Math.floor(s / 60);
@@ -164,9 +228,13 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
     count: number;
   } | null>(null);
   const [metroPlaying, setMetroPlaying] = useState(false);
+  const [metroPaused, setMetroPaused] = useState(false);
   const [metroCountIn, setMetroCountIn] = useState(false);
   const [metroClickOn, setMetroClickOn] = useState<boolean>(state.settings.metronomeEnabled);
   const [metroGuideOn, setMetroGuideOn] = useState<boolean>(state.settings.guitarGuideEnabled);
+  const [backingStyle, setBackingStyle] = useState<BackingStyle>('groove_pop');
+  const [backingEnabled, setBackingEnabled] = useState<boolean>(true);
+  const [volumePct, setVolumePct] = useState<number>(() => audioEngine.getVolumeBoostPct());
   const [readyToEvaluateBpm, setReadyToEvaluateBpm] = useState(false);
   const [bpmEvalMsg, setBpmEvalMsg] = useState<string | null>(null);
   const [bpm, setBpm] = useState(64);
@@ -179,6 +247,7 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
   const [sessionDone, setSessionDone] = useState(false);
   const [cleanCount, setCleanCount] = useState(initialSnapshot?.cleanCount ?? 0);
   const [failCount, setFailCount] = useState(initialSnapshot?.failCount ?? 0);
+  const [sessionActiveSec, setSessionActiveSec] = useState(0);
 
   const [earQuestions, setEarQuestions] = useState<InlineEarQuestion[]>(() => drawVariedEarQuestions());
   const [earStep, setEarStep] = useState(0);
@@ -187,6 +256,8 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
   const [earPlayed, setEarPlayed] = useState(false);
 
   const rafRef = useRef<number | null>(null);
+  const unsavedActiveSecRef = useRef(0);
+  const totalActiveSecRef = useRef(0);
 
   const block = plan.blocks[Math.min(blockIdx, plan.blocks.length - 1)];
   const focusItem = block.itemId ? state.items[block.itemId] : undefined;
@@ -198,15 +269,27 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
   }, [srsMode]);
   const vaultActivePattern: RightHandPattern =
     vaultStrokeMode === 'down1' ? VAULT_DOWN1_PATTERN : VAULT_DOWN4_PATTERN;
-  const chordA = block.chordPair
-    ? getChordById(block.chordPair[0]) ?? getChordBySymbol(block.chordPair[0])
-    : undefined;
-  const chordB = block.chordPair
-    ? getChordById(block.chordPair[1]) ?? getChordBySymbol(block.chordPair[1])
-    : undefined;
+  const chordA = block.chordPair ? resolveChordSafe(block.chordPair[0]) : undefined;
+  const chordB = block.chordPair ? resolveChordSafe(block.chordPair[1]) : undefined;
+  const realPairLabel =
+    chordA && chordB && chordB.id !== chordA.id
+      ? `${chordA.symbol} ↔ ${chordB.symbol}`
+      : chordA?.symbol ?? focusItem?.label ?? 'Par da sessão';
+  const effectiveFeedbackTargetId = block.itemId
+    ? block.itemId
+    : chordA && chordB && chordB.id !== chordA.id
+      ? `pair_${chordA.id.toLowerCase()}_${chordB.id.toLowerCase()}`
+      : undefined;
 
   const blockBpmKey = getBpmProgressKey(
-    block.itemId ?? (block.kind === 'srs' ? 'srs_em_d' : block.kind === 'vault' || block.kind === 'focus' ? 'pair_c_g' : block.lessonId ?? block.id)
+    block.itemId ??
+      (block.kind === 'srs'
+        ? chordA && chordB
+          ? `srs_${chordA.id.toLowerCase()}_${chordB.id.toLowerCase()}`
+          : 'srs_em_d'
+        : block.kind === 'vault' || block.kind === 'focus'
+          ? 'pair_c_g'
+          : block.lessonId ?? block.id)
   );
   const blockBpmEntry = state.bpmProgress?.[blockBpmKey];
 
@@ -236,9 +319,20 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
     onSaveSnapshot?.(buildSnapshot());
   }, [blockIdx, degrauAtual, remainingSec, completedBlockIndices, cleanCount, failCount, fatigueDiverted, sessionDone]);
 
+  const flushPracticeTime = (recordSession = false) => {
+    const delta = unsavedActiveSecRef.current;
+    unsavedActiveSecRef.current = 0;
+    if (recordSession) {
+      persistPracticeTimeDelta(block.kind, delta, plan.mode, true);
+    } else if (delta > 0) {
+      persistPracticeTimeDelta(block.kind, delta, plan.mode, false);
+    }
+  };
+
   const stopSyncedMetro = (markEvaluatable = false) => {
     audioEngine.stopMetronome();
     setMetroPlaying(false);
+    setMetroPaused(false);
     setMetroCountIn(false);
     if (markEvaluatable) setReadyToEvaluateBpm(true);
     setActiveBarIdx(0);
@@ -261,40 +355,30 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [blockIdx, block.kind, blockBpmKey]);
 
+  // Countdown timer + real practiced-time counter (counts ONLY while active/playing)
   useEffect(() => {
-    if (!timerRunning || sessionDone) return;
+    if ((!timerRunning && !metroPlaying) || sessionDone) return;
     const id = window.setInterval(() => {
-      setRemainingSec((prev) => (prev > 0 ? prev - 1 : 0));
+      if (timerRunning) {
+        setRemainingSec((prev) => (prev > 0 ? prev - 1 : 0));
+      }
+      unsavedActiveSecRef.current += 1;
+      totalActiveSecRef.current += 1;
+      setSessionActiveSec((prev) => prev + 1);
     }, 1000);
     return () => window.clearInterval(id);
-  }, [timerRunning, sessionDone]);
+  }, [timerRunning, metroPlaying, sessionDone]);
 
   useEffect(() => {
     return () => {
+      flushPracticeTime(false);
       stopSyncedMetro(false);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const startAlternatingMetro = (pat: RightHandPattern | null) => {
-    setReadyToEvaluateBpm(false);
-    const chords = [chordA, chordB].filter((c): c is NonNullable<typeof c> => Boolean(c));
-    audioEngine.startMetronome({
-      bpm,
-      timeSignature: pat?.timeSignature ?? '4/4',
-      feel: pat?.defaultFeel ?? 'straight',
-      gapClick: 'off',
-      countInBars: state.settings.countInBars,
-      metronomeEnabled: metroClickOn,
-      guitarGuideEnabled: metroGuideOn,
-      pattern: pat,
-      activeChord: chords[0] ?? null,
-      chordProvider: (barIdx) => {
-        if (chords.length === 0) return null;
-        return chords[barIdx % chords.length];
-      },
-    });
-    setMetroPlaying(true);
-
+  const startMetroRaf = () => {
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
     const tick = () => {
       const ev = audioEngine.getActiveBeatEvent();
       if (ev) {
@@ -309,9 +393,59 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
     rafRef.current = requestAnimationFrame(tick);
   };
 
+  const startAlternatingMetro = (pat: RightHandPattern | null) => {
+    setReadyToEvaluateBpm(false);
+    const chords = [chordA, chordB].filter((c): c is NonNullable<typeof c> => Boolean(c));
+    audioEngine.startMetronome({
+      bpm,
+      timeSignature: pat?.timeSignature ?? '4/4',
+      feel: pat?.defaultFeel ?? 'straight',
+      gapClick: 'off',
+      countInBars: state.settings.countInBars,
+      metronomeEnabled: metroClickOn,
+      guitarGuideEnabled: metroGuideOn,
+      backingStyle,
+      backingEnabled,
+      pattern: pat,
+      activeChord: chords[0] ?? null,
+      chordProvider: (barIdx) => {
+        if (chords.length === 0) return null;
+        return chords[barIdx % chords.length];
+      },
+    });
+    setMetroPlaying(true);
+    setMetroPaused(false);
+    setTimerRunning(true);
+    startMetroRaf();
+  };
+
+  const pauseSyncedMetro = () => {
+    audioEngine.pauseMetronome();
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    setMetroPlaying(false);
+    setMetroPaused(true);
+    setTimerRunning(false);
+    setReadyToEvaluateBpm(true);
+  };
+
+  const resumeSyncedMetro = () => {
+    audioEngine.resumeMetronome();
+    setMetroPaused(false);
+    setMetroPlaying(true);
+    setTimerRunning(true);
+    startMetroRaf();
+  };
+
   const toggleSrsMetro = () => {
     if (metroPlaying) {
-      stopSyncedMetro(true);
+      pauseSyncedMetro();
+      return;
+    }
+    if (metroPaused) {
+      resumeSyncedMetro();
       return;
     }
     startAlternatingMetro(srsActivePattern);
@@ -319,10 +453,19 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
 
   const toggleVaultMetro = () => {
     if (metroPlaying) {
-      stopSyncedMetro(true);
+      pauseSyncedMetro();
+      return;
+    }
+    if (metroPaused) {
+      resumeSyncedMetro();
       return;
     }
     startAlternatingMetro(vaultActivePattern);
+  };
+
+  const handleVolumeChange = (pct: number) => {
+    setVolumePct(pct);
+    audioEngine.setVolumeBoostPct(pct);
   };
 
   const handleBlockBpmEval = (evaluation: BpmEvaluation) => {
@@ -340,7 +483,7 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
   };
 
   useEffect(() => {
-    if (metroPlaying) {
+    if (metroPlaying || metroPaused) {
       const pat =
         block.kind === 'vault' || block.kind === 'focus'
           ? vaultActivePattern
@@ -351,10 +494,12 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
         bpm,
         metronomeEnabled: metroClickOn,
         guitarGuideEnabled: metroGuideOn,
+        backingStyle,
+        backingEnabled,
         ...(pat ? { pattern: pat, timeSignature: pat.timeSignature, feel: pat.defaultFeel } : {}),
       });
     }
-  }, [bpm, metroPlaying, metroClickOn, metroGuideOn, vaultActivePattern, srsActivePattern, block.kind]);
+  }, [bpm, metroPlaying, metroPaused, metroClickOn, metroGuideOn, backingStyle, backingEnabled, vaultActivePattern, srsActivePattern, block.kind]);
 
   const toggleMetroClick = () => {
     setMetroClickOn((prev) => {
@@ -374,6 +519,7 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
 
   const handleGoBlock = (idx: number, markCurrentCompleted = false) => {
     const safeIdx = Math.max(0, Math.min(plan.blocks.length - 1, idx));
+    flushPracticeTime(false);
     stopSyncedMetro(false);
     setTimerRunning(false);
     if (markCurrentCompleted) {
@@ -385,38 +531,59 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
     setFeedbackBanner(null);
     setLastSymptomFeedback(null);
     setSrsManualIdx(0);
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const handleFeedback = (symptom: SymptomTag) => {
-    const targetId = block.itemId ?? 'pair_c_g';
-    const preview = recordPracticeFeedback(state, targetId, symptom, { sessionBpm: bpm });
+    const targetId = effectiveFeedbackTargetId;
+    if (targetId && state.items[targetId]) {
+      const preview = recordPracticeFeedback(state, targetId, symptom, { sessionBpm: bpm });
+      onUpdateState((prev) => recordPracticeFeedback(prev, targetId, symptom, { sessionBpm: bpm }).state);
 
-    onUpdateState((prev) => recordPracticeFeedback(prev, targetId, symptom, { sessionBpm: bpm }).state);
+      if (symptom === 'limpo') setCleanCount((c) => c + 1);
+      else setFailCount((f) => f + 1);
 
+      setFeedbackBanner(preview.messagePt);
+      setLastSymptomFeedback((prev) => ({
+        symptom,
+        messagePt: preview.messagePt,
+        count: (prev?.symptom === symptom ? prev.count : 0) + 1,
+      }));
+
+      if (preview.triggeredFatigueValve) {
+        setFatigueDiverted(true);
+        stopSyncedMetro();
+        const earIdx = plan.blocks.findIndex((b) => !b.requiresPhysical);
+        if (earIdx >= 0) handleGoBlock(earIdx);
+      }
+      return;
+    }
+
+    // Warmup/unregistered pair (e.g., Em ↔ D when no review is overdue) — never mutate C ↔ G!
     if (symptom === 'limpo') setCleanCount((c) => c + 1);
     else setFailCount((f) => f + 1);
 
-    setFeedbackBanner(preview.messagePt);
+    const honestMsg =
+      symptom === 'limpo'
+        ? `Passada limpa registrada em ${realPairLabel} (aquecimento de revisão).`
+        : `Sintoma "${SYMPTOM_LABELS[symptom]}" anotado em ${realPairLabel} (sem alterar outro par do Cofre).`;
+
+    setFeedbackBanner(honestMsg);
     setLastSymptomFeedback((prev) => ({
       symptom,
-      messagePt: preview.messagePt,
+      messagePt: honestMsg,
       count: (prev?.symptom === symptom ? prev.count : 0) + 1,
     }));
-
-    if (preview.triggeredFatigueValve) {
-      setFatigueDiverted(true);
-      stopSyncedMetro();
-      const earIdx = plan.blocks.findIndex((b) => !b.requiresPhysical);
-      if (earIdx >= 0) handleGoBlock(earIdx);
-    }
   };
 
   const handleNext = () => {
     if (blockIdx + 1 >= plan.blocks.length) {
+      flushPracticeTime(true);
       stopSyncedMetro(false);
       setTimerRunning(false);
       setSessionDone(true);
       onMissionComplete?.();
+      const recordedSec = Math.max(1, totalActiveSecRef.current);
       onUpdateState((prev) => {
         const xpBonus = 60;
         const next: StorageState = {
@@ -426,7 +593,7 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
             {
               id: `h_${Date.now()}`,
               date: getLocalDateString(),
-              durationSec: plan.totalDurationSec,
+              durationSec: recordedSec,
               mode: plan.mode,
               focusLabel: block.title,
               cleanCount,
@@ -454,6 +621,9 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
             ? 'Você respeitou a Válvula Anti-Fadiga e desviou para ouvido/teoria. Ótima evolução sem tensão!'
             : `Você registrou ${cleanCount} passada(s) limpa(s) com revisão espaçada atualizada.`}
         </p>
+        <p className="text-xs font-mono text-[#38BDF8]" data-testid="mission-recorded-time">
+          Tempo ativo praticado: {formatClock(sessionActiveSec)}
+        </p>
         <div className="flex flex-wrap justify-center gap-3 pt-2">
           <button
             type="button"
@@ -477,14 +647,14 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
   // Active chord index in alternating 2-chord blocks (Bloco 2 & Bloco 5)
   const srsActiveIdx: 0 | 1 =
     chordA && chordB && chordB.id !== chordA.id
-      ? metroPlaying
+      ? metroPlaying || metroPaused
         ? ((activeBarIdx % 2) as 0 | 1)
         : srsManualIdx
       : 0;
   const srsActiveChord = srsActiveIdx === 1 && chordB ? chordB : chordA;
 
   const vaultHighlight: 'A' | 'B' | null =
-    metroPlaying && chordA && chordB
+    (metroPlaying || metroPaused) && chordA && chordB
       ? activeBarIdx % 2 === 0
         ? 'A'
         : 'B'
@@ -543,43 +713,66 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
         </div>
       )}
 
-      <div className="rounded-2xl bg-[#141B24] border border-[#243040] p-5 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <p className="text-xs text-[#FF8A00] font-mono">
-              Missão {plan.mode} · Bloco {block.order}
-            </p>
-            <h2 className="text-xl sm:text-2xl font-bold text-[#F4F1EA] mt-1">{block.title}</h2>
-            <p className="text-xs sm:text-sm text-[#9BA6B2] mt-1">{block.description}</p>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <div className="font-mono text-2xl sm:text-3xl font-bold tabular-nums text-[#F4F1EA] bg-[#10161F] border border-[#243040] px-4 py-2 rounded-xl">
-              {formatClock(remainingSec)}
-            </div>
-            <button
-              type="button"
-              onClick={() => setTimerRunning((r) => !r)}
-              className="h-12 w-12 rounded-xl bg-[#FF8A00] text-[#0B0F14] inline-flex items-center justify-center cursor-pointer"
-              aria-label={timerRunning ? 'Pausar' : 'Iniciar'}
-            >
-              {timerRunning ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5" />}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTimerRunning(false);
-                setRemainingSec(block.durationSec);
-              }}
-              className="h-12 w-10 rounded-xl bg-[#10161F] border border-[#243040] text-[#9BA6B2] inline-flex items-center justify-center cursor-pointer"
-              aria-label="Reiniciar tempo"
-            >
-              <RotateCcw className="w-4 h-4" />
-            </button>
-          </div>
+      {/* Sticky block header + timer bar right below AppShell h-14 header */}
+      <div
+        data-testid="mission-sticky-header"
+        className="sticky top-14 z-30 rounded-2xl bg-[#141B24]/95 backdrop-blur border border-[#243040] px-4 py-3 shadow-lg flex flex-wrap items-center justify-between gap-3"
+      >
+        <div className="min-w-0">
+          <p className="text-[11px] text-[#FF8A00] font-mono">
+            Missão {plan.mode} · Bloco {block.order} · Ativo: {formatClock(sessionActiveSec)}
+          </p>
+          <h2 className="text-base sm:text-xl font-bold text-[#F4F1EA] truncate">{block.title}</h2>
         </div>
 
-        <p className="text-sm text-[#F4F1EA] leading-relaxed">{block.instruction}</p>
+        <div className="flex items-center gap-2 shrink-0">
+          <div
+            data-testid="mission-block-timer"
+            className="font-mono text-xl sm:text-2xl font-bold tabular-nums text-[#F4F1EA] bg-[#10161F] border border-[#243040] px-3 py-1.5 rounded-xl"
+          >
+            {formatClock(remainingSec)}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (metroPlaying) {
+                pauseSyncedMetro();
+              } else if (metroPaused && !timerRunning) {
+                setTimerRunning(true);
+              } else {
+                setTimerRunning((r) => !r);
+              }
+            }}
+            className={`h-10 px-3 rounded-xl font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer ${
+              timerRunning ? 'bg-[#FBBF24] text-[#0B0F14]' : 'bg-[#FF8A00] text-[#0B0F14]'
+            }`}
+            aria-label={timerRunning ? 'Pausar' : 'Iniciar'}
+          >
+            {timerRunning ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+            <span className="hidden sm:inline">
+              {timerRunning ? 'Pausar' : remainingSec < block.durationSec ? 'Continuar' : 'Iniciar'}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              stopSyncedMetro(false);
+              setTimerRunning(false);
+              setRemainingSec(block.durationSec);
+            }}
+            className="h-10 w-10 rounded-xl bg-[#10161F] border border-[#243040] text-[#9BA6B2] hover:text-[#F4F1EA] inline-flex items-center justify-center cursor-pointer"
+            aria-label="Reiniciar tempo"
+          >
+            <RotateCcw className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      <div className="rounded-2xl bg-[#141B24] border border-[#243040] p-4 sm:p-5 space-y-4">
+        <div className="space-y-1">
+          <p className="text-xs sm:text-sm text-[#9BA6B2]">{block.description}</p>
+          <p className="text-sm text-[#F4F1EA] leading-relaxed">{block.instruction}</p>
+        </div>
 
         {/* BLOCO 1: 2-part Warmup */}
         {block.kind === 'warmup' && (
@@ -804,16 +997,85 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
                   </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={toggleSrsMetro}
-                  className={`inline-flex items-center gap-2 h-10 px-4 rounded-lg text-sm font-bold cursor-pointer ${
-                    metroPlaying ? 'bg-[#F87171] text-[#0B0F14]' : 'bg-[#FF8A00] text-[#0B0F14]'
-                  }`}
-                >
-                  {metroPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                  {metroPlaying ? 'Parar Metrônomo' : `Tocar Metrônomo (${bpm} BPM)`}
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="srs-transport-btn"
+                    onClick={toggleSrsMetro}
+                    className={`inline-flex items-center gap-2 h-10 px-4 rounded-lg text-sm font-bold cursor-pointer ${
+                      metroPlaying
+                        ? 'bg-[#FBBF24] text-[#0B0F14]'
+                        : metroPaused
+                          ? 'bg-[#34D399] text-[#0B0F14]'
+                          : 'bg-[#FF8A00] text-[#0B0F14]'
+                    }`}
+                  >
+                    {metroPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                    {metroPlaying ? 'Pausar' : metroPaused ? 'Continuar' : `Tocar (${bpm} BPM)`}
+                  </button>
+                  {(metroPlaying || metroPaused) && (
+                    <button
+                      type="button"
+                      onClick={() => stopSyncedMetro(true)}
+                      className="inline-flex items-center gap-1.5 h-10 px-3 rounded-lg bg-[#141B24] border border-[#243040] text-xs font-semibold text-[#F4F1EA] hover:border-[#FF8A00] cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                      Recomeçar
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Groove backing + Base toggle + Tactile Volume */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#141B24] border border-[#243040] p-2.5">
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="text-[11px] font-mono text-[#9BA6B2] mr-1">Groove:</span>
+                  {GROOVE_OPTIONS.map((g) => (
+                    <button
+                      key={g.id}
+                      type="button"
+                      data-testid={`srs-groove-${g.id}`}
+                      onClick={() => setBackingStyle(g.id)}
+                      className={`h-8 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer ${
+                        backingStyle === g.id
+                          ? 'bg-[#38BDF8] text-[#0B0F14]'
+                          : 'bg-[#10161F] border border-[#243040] text-[#9BA6B2] hover:text-[#F4F1EA]'
+                      }`}
+                    >
+                      {g.label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setBackingEnabled((v) => !v)}
+                    aria-pressed={backingEnabled}
+                    className={`h-8 px-2.5 rounded-lg border text-[11px] font-bold ml-1 cursor-pointer ${
+                      backingEnabled
+                        ? 'bg-[#34D399]/15 border-[#34D399]/60 text-[#6EE7B7]'
+                        : 'bg-[#10161F] border-[#243040] text-[#64748B]'
+                    }`}
+                  >
+                    Base {backingEnabled ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  <Volume2 className="w-3.5 h-3.5 text-[#9BA6B2]" aria-hidden="true" />
+                  {VOLUME_OPTIONS.map((pct) => (
+                    <button
+                      key={pct}
+                      type="button"
+                      onClick={() => handleVolumeChange(pct)}
+                      className={`h-7 px-2 rounded-md text-[10.5px] font-mono font-bold cursor-pointer ${
+                        volumePct === pct
+                          ? 'bg-[#FF8A00] text-[#0B0F14]'
+                          : 'bg-[#10161F] border border-[#243040] text-[#9BA6B2] hover:text-[#F4F1EA]'
+                      }`}
+                    >
+                      {pct}%
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
@@ -876,9 +1138,14 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
         {block.kind === 'ear' && (
           <div className="rounded-xl bg-[#10161F] border border-[#38BDF8]/35 p-4 space-y-3" data-testid="block4-ear">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-bold text-[#38BDF8]">
-                Mini-Treino Inline ({Math.min(earStep + 1, 4)}/4) · Acertos: {earCorrect}
-              </span>
+              <div>
+                <span className="text-xs font-bold text-[#38BDF8]">
+                  Mini-Treino Inline ({Math.min(earStep + 1, 4)}/4) · Acertos: {earCorrect}
+                </span>
+                <p className="text-[11px] text-[#9BA6B2] mt-0.5" data-testid="block4-round-note">
+                  1 rodada = 4 perguntas · pode clicar em Próximo Bloco assim que terminar
+                </p>
+              </div>
               <div className="flex items-center gap-3">
                 <button
                   type="button"
@@ -1150,17 +1417,84 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
                 onChange={setBpm}
               />
 
+              {/* Groove backing + Base toggle + Tactile Volume */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#141B24] border border-[#243040] p-2.5">
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="text-[11px] font-mono text-[#9BA6B2] mr-1">Groove:</span>
+                  {GROOVE_OPTIONS.map((g) => (
+                    <button
+                      key={g.id}
+                      type="button"
+                      data-testid={`vault-groove-${g.id}`}
+                      onClick={() => setBackingStyle(g.id)}
+                      className={`h-8 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer ${
+                        backingStyle === g.id
+                          ? 'bg-[#38BDF8] text-[#0B0F14]'
+                          : 'bg-[#10161F] border border-[#243040] text-[#9BA6B2] hover:text-[#F4F1EA]'
+                      }`}
+                    >
+                      {g.label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setBackingEnabled((v) => !v)}
+                    aria-pressed={backingEnabled}
+                    className={`h-8 px-2.5 rounded-lg border text-[11px] font-bold ml-1 cursor-pointer ${
+                      backingEnabled
+                        ? 'bg-[#34D399]/15 border-[#34D399]/60 text-[#6EE7B7]'
+                        : 'bg-[#10161F] border-[#243040] text-[#64748B]'
+                    }`}
+                  >
+                    Base {backingEnabled ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  <Volume2 className="w-3.5 h-3.5 text-[#9BA6B2]" aria-hidden="true" />
+                  {VOLUME_OPTIONS.map((pct) => (
+                    <button
+                      key={pct}
+                      type="button"
+                      onClick={() => handleVolumeChange(pct)}
+                      className={`h-7 px-2 rounded-md text-[10.5px] font-mono font-bold cursor-pointer ${
+                        volumePct === pct
+                          ? 'bg-[#FF8A00] text-[#0B0F14]'
+                          : 'bg-[#10161F] border border-[#243040] text-[#9BA6B2] hover:text-[#F4F1EA]'
+                      }`}
+                    >
+                      {pct}%
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
+                  data-testid="vault-transport-btn"
                   onClick={toggleVaultMetro}
                   className={`inline-flex items-center gap-2 h-10 px-4 rounded-lg text-sm font-bold cursor-pointer ${
-                    metroPlaying ? 'bg-[#F87171] text-[#0B0F14]' : 'bg-[#FF8A00] text-[#0B0F14]'
+                    metroPlaying
+                      ? 'bg-[#FBBF24] text-[#0B0F14]'
+                      : metroPaused
+                        ? 'bg-[#34D399] text-[#0B0F14]'
+                        : 'bg-[#FF8A00] text-[#0B0F14]'
                   }`}
                 >
                   {metroPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                  {metroPlaying ? 'Parar Metrônomo + Troca' : `Tocar Metrônomo + Troca (${bpm} BPM)`}
+                  {metroPlaying ? 'Pausar' : metroPaused ? 'Continuar' : `Tocar Troca (${bpm} BPM)`}
                 </button>
+                {(metroPlaying || metroPaused) && (
+                  <button
+                    type="button"
+                    onClick={() => stopSyncedMetro(true)}
+                    className="inline-flex items-center gap-1.5 h-10 px-3 rounded-lg bg-[#141B24] border border-[#243040] text-xs font-semibold text-[#F4F1EA] hover:border-[#FF8A00] cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                    Recomeçar
+                  </button>
+                )}
                 {chordA && chordB && (
                   <button
                     type="button"
@@ -1206,8 +1540,13 @@ export const SessionRunnerView: React.FC<SessionRunnerViewProps> = ({
           <div className="pt-3 border-t border-[#243040] space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium text-[#9BA6B2]">Como saiu esta passada?</span>
-              <span className="text-[11px] font-mono text-[#64748B]">
-                Registrando em: <strong className="text-[#CBD5E1]">{state.items[block.itemId ?? 'pair_c_g']?.label ?? 'C ↔ G'}</strong>
+              <span className="text-[11px] font-mono text-[#64748B]" data-testid="feedback-registering-label">
+                Registrando em:{' '}
+                <strong className="text-[#CBD5E1]">
+                  {block.itemId && state.items[block.itemId]
+                    ? state.items[block.itemId].label
+                    : realPairLabel}
+                </strong>
               </span>
             </div>
             <div className="flex flex-wrap gap-2">

@@ -2,6 +2,22 @@ import { createClient, Session, SupabaseClient } from '@supabase/supabase-js';
 import { StorageState } from '../types/domain';
 import { createInitialState } from './progressEngine';
 import { validateAndMigrateState } from './storage';
+import {
+  AUDIO_VOLUME_STORAGE_KEY,
+  CloudExtensions,
+  composeCloudPayload,
+  extractCloudExtensions,
+  loadProfessorState,
+  mergeAudioVolume,
+  mergePracticeTimes,
+  mergeProfessorStates,
+  mergeSoloStates,
+  readPracticeTime,
+  savePracticeTime,
+  saveProfessorState,
+} from './professorEngine';
+import { loadSoloState, saveSoloState } from '../soloLab/soloDrills';
+import { audioEngine } from './audioEngine';
 
 export const SUPABASE_STATE_TABLE = 'violao_lab_state';
 
@@ -29,15 +45,16 @@ export interface CloudStateRow {
 
 export interface CloudConflictInfo {
   cloudState: StorageState;
+  cloudExtensions?: CloudExtensions;
   cloudUpdatedAt: string;
   localUpdatedAt: string;
   localIsNewer: boolean;
 }
 
 export type InitialSyncResolution =
-  | { action: 'push_local' }
-  | { action: 'already_synced'; cloudUpdatedAt: string }
-  | { action: 'pull_cloud'; cloudState: StorageState; cloudUpdatedAt: string }
+  | { action: 'push_local'; cloudExtensions?: CloudExtensions }
+  | { action: 'already_synced'; cloudUpdatedAt: string; cloudExtensions?: CloudExtensions }
+  | { action: 'pull_cloud'; cloudState: StorageState; cloudExtensions?: CloudExtensions; cloudUpdatedAt: string }
   | { action: 'conflict'; conflict: CloudConflictInfo };
 
 function readViteEnv(): { url: string; anonKey: string } {
@@ -165,33 +182,108 @@ export function canonicalStateSignature(s: StorageState): string {
   });
 }
 
+export function readLocalCloudExtensions(): CloudExtensions {
+  let audioVolumePct: number | undefined;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const saved = Number(window.localStorage.getItem(AUDIO_VOLUME_STORAGE_KEY));
+      if (Number.isFinite(saved) && saved >= 30 && saved <= 200) {
+        audioVolumePct = Math.round(saved);
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return {
+    soloLab: loadSoloState(),
+    audioVolumePct,
+    practiceTime: readPracticeTime(),
+    professor: loadProfessorState(),
+  };
+}
+
+export function mergeCloudExtensions(
+  localExt: CloudExtensions | undefined,
+  cloudRaw: unknown
+): CloudExtensions {
+  const cloudExt = extractCloudExtensions(cloudRaw);
+  const localSolo = localExt?.soloLab ?? loadSoloState();
+  const localPractice = localExt?.practiceTime ?? readPracticeTime();
+  const localProf = localExt?.professor ?? loadProfessorState();
+
+  return {
+    soloLab: mergeSoloStates(localSolo, cloudExt.soloLab),
+    audioVolumePct: mergeAudioVolume(localExt?.audioVolumePct, cloudExt.audioVolumePct),
+    practiceTime: mergePracticeTimes(localPractice, cloudExt.practiceTime),
+    professor: mergeProfessorStates(localProf, cloudExt.professor),
+  };
+}
+
+export function applyMergedCloudExtensions(merged: CloudExtensions): CloudExtensions {
+  if (merged.soloLab) {
+    saveSoloState(merged.soloLab);
+  }
+  if (merged.practiceTime) {
+    savePracticeTime(merged.practiceTime);
+  }
+  if (merged.professor) {
+    saveProfessorState(merged.professor);
+  }
+  if (typeof merged.audioVolumePct === 'number' && Number.isFinite(merged.audioVolumePct)) {
+    const safeVol = Math.max(30, Math.min(200, Math.round(merged.audioVolumePct)));
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(AUDIO_VOLUME_STORAGE_KEY, String(safeVol));
+      }
+    } catch {
+      // ignore
+    }
+    audioEngine.setVolumeBoostPct(safeVol);
+  }
+  return merged;
+}
+
 export function resolveInitialCloudSync(
   localState: StorageState,
-  cloudRow: CloudStateRow | null
+  cloudRow: CloudStateRow | null,
+  localExtensions?: CloudExtensions
 ): InitialSyncResolution {
+  const mergedExtensions = cloudRow
+    ? mergeCloudExtensions(localExtensions, cloudRow.state)
+    : localExtensions;
+
   if (!cloudRow) {
-    return { action: 'push_local' };
+    return { action: 'push_local', cloudExtensions: mergedExtensions };
   }
   const migrated = validateAndMigrateState(cloudRow.state);
   if (!migrated.ok) {
-    return { action: 'push_local' };
+    return { action: 'push_local', cloudExtensions: mergedExtensions };
   }
   const cloudState = migrated.state;
   const localHasProgress = hasMeaningfulLocalProgress(localState);
   const cloudHasProgress = hasMeaningfulLocalProgress(cloudState);
 
   if (!localHasProgress && !cloudHasProgress) {
-    return { action: 'already_synced', cloudUpdatedAt: cloudRow.updated_at };
+    return {
+      action: 'already_synced',
+      cloudUpdatedAt: cloudRow.updated_at,
+      cloudExtensions: mergedExtensions,
+    };
   }
 
   if (canonicalStateSignature(localState) === canonicalStateSignature(cloudState)) {
-    return { action: 'already_synced', cloudUpdatedAt: cloudRow.updated_at };
+    return {
+      action: 'already_synced',
+      cloudUpdatedAt: cloudRow.updated_at,
+      cloudExtensions: mergedExtensions,
+    };
   }
 
   if (!localHasProgress && cloudHasProgress) {
     return {
       action: 'pull_cloud',
       cloudState,
+      cloudExtensions: mergedExtensions,
       cloudUpdatedAt: cloudRow.updated_at,
     };
   }
@@ -204,6 +296,7 @@ export function resolveInitialCloudSync(
     action: 'conflict',
     conflict: {
       cloudState,
+      cloudExtensions: mergedExtensions,
       cloudUpdatedAt: cloudRow.updated_at,
       localUpdatedAt: localState.lastUpdated,
       localIsNewer,
@@ -253,12 +346,15 @@ export async function fetchCloudState(
 export async function upsertCloudState(
   client: SupabaseClient,
   userId: string,
-  state: StorageState
+  state: StorageState,
+  extensions?: CloudExtensions
 ): Promise<{ ok: boolean; updatedAt?: string; error?: string }> {
   const nowIso = new Date().toISOString();
+  const ext = extensions ?? readLocalCloudExtensions();
+  const unifiedState = composeCloudPayload(state, ext);
   const payload = {
     user_id: userId,
-    state,
+    state: unifiedState,
     updated_at: nowIso,
   };
   const { error } = await client
